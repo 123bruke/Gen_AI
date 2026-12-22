@@ -9,13 +9,15 @@ from app.rag.hybrid_retriever import hybrid_retriever
 from app.rag.reranker import reranker
 from app.db.chroma_client import chroma_store
 from app.db.redis_cache import cache_manager
+from app.rag.embeddings import embedding_service
 from app.db.metadata_store import meta_store
 
 def test_chroma_store_indexing_and_query():
     # Insert test vector
     test_id = "test-doc-1"
-    test_emb = [0.1] * 384
     test_doc = "Ethiopian Airlines cargo hub at Bole Addis Ababa"
+    # Use the same encoder as the application so vector dimensions match.
+    test_emb = embedding_service.embed_query(test_doc)
     test_meta = {"title": "Cargo Operations", "category": "aviation"}
 
     success = chroma_store.add_item(test_id, test_emb, test_doc, test_meta)
@@ -53,6 +55,13 @@ def test_metadata_store_record_and_retrieve():
 
 def test_hybrid_retriever_dense_and_sparse():
     query = "Ethiopian Airlines aircraft fleet Boeing"
+    # Ensure at least one indexable document exists in the vector store.
+    chroma_store.upsert(
+        ids=["test-hybrid-1"],
+        embeddings=[embedding_service.embed_query(query)],
+        documents=["Ethiopian Airlines operates a Boeing fleet from its Addis Ababa hub"],
+        metadatas=[{"title": "Fleet", "category": "aviation"}],
+    )
     results = hybrid_retriever.retrieve(query, top_k=3)
     assert len(results) > 0
     # Every result must have rrf_score or rerank_score
