@@ -65,7 +65,7 @@ class SimpleLogDatabase:
         """Insert a log record into the separate simple DB."""
         try:
             details_str = json.dumps(details, default=str) if details else None
-        except Exception as exc:  # noqa: BLE001 - keep the log record anyway
+        except Exception as exc:
             details_str = json.dumps({"serialization_error": str(exc)})
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
         try:
@@ -80,7 +80,7 @@ class SimpleLogDatabase:
                 if log_id <= 0:
                     raise sqlite3.DatabaseError("insert did not return a row id")
                 return log_id
-        except Exception as e:  # noqa: BLE001 - logging must not crash callers
+        except Exception as e:
             logger.error("Logging DB insert failed: %s", e)
             return -1
 

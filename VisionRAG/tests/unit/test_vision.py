@@ -33,7 +33,7 @@ def test_multimodal_encoder_text_and_image():
     # Text encoding
     t_vec = encoder.encode_text("Ethiopian Airlines aviation hub")
     assert isinstance(t_vec, np.ndarray)
-    assert t_vec.shape == (384,)
+    assert t_vec.shape == (512,)
     # Vector should be normalized
     norm = np.linalg.norm(t_vec)
     assert pytest.approx(norm, rel=1e-3) == 1.0
@@ -41,7 +41,7 @@ def test_multimodal_encoder_text_and_image():
     # Image encoding
     img_vec = encoder.encode_image("test_image_path.jpg")
     assert isinstance(img_vec, np.ndarray)
-    assert img_vec.shape == (384,)
+    assert img_vec.shape == (512,)
     assert pytest.approx(np.linalg.norm(img_vec), rel=1e-3) == 1.0
 
 def test_audio_transcriber_and_tts():

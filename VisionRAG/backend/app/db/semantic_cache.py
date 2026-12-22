@@ -19,7 +19,6 @@ import logging
 import os
 import re
 import sqlite3
-import time
 
 from app.db.log_db import app_logger
 
@@ -138,7 +137,7 @@ class SemanticCache:
                     "CREATE INDEX IF NOT EXISTS idx_cache_ns_norm ON semantic_cache(namespace, normalized_query)"
                 )
                 conn.commit()
-        except Exception as exc:  # noqa: BLE001 - keep app running, log loudly
+        except Exception as exc:
             logger.warning("SemanticCache SQLite init failed: %s", exc)
 
     def _migrate_legacy_table(self, conn: sqlite3.Connection) -> None:
@@ -209,7 +208,7 @@ class SemanticCache:
                         "hit_count": row["hit_count"],
                         "tokens": self.get_semantic_tokens(row["normalized_query"]),
                     }
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.info("SemanticCache warm up note: %s", exc)
 
     # ------------------------------------------------------------------ #
@@ -217,7 +216,7 @@ class SemanticCache:
     # ------------------------------------------------------------------ #
     def _build_hit(self, item: Dict[str, Any], similarity: float, source: str, query: str) -> Dict[str, Any]:
         base_reasoning = item.get("reasoning") or ""
-        similarity_text = f"{int(round(similarity * 100))}% match to '{item.get('raw_query', '')}'"
+        similarity_text = f"{round(similarity * 100)}% match to '{item.get('raw_query', '')}'"
         return {
             "text": item["text"],
             "multimodal": item.get("multimodal", {}),
@@ -240,7 +239,7 @@ class SemanticCache:
                     "FROM semantic_cache WHERE namespace = ? AND normalized_query = ?",
                     (namespace, normalized_query),
                 ).fetchone()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.warning("SemanticCache lookup by key failed: %s", exc)
             return None
         if row is None:
@@ -334,7 +333,7 @@ class SemanticCache:
             )
             ids = results.get("ids", [[]])[0]
             distances = results.get("distances", [[]])[0]
-        except Exception as exc:  # noqa: BLE001 - log and use lexical fallback below
+        except Exception as exc:
             logger.warning("SemanticCache vector lookup failed: %s", exc)
             return self._lexical_fallback(query, norm_query, namespace, threshold)
 
@@ -363,7 +362,7 @@ class SemanticCache:
                 normalised = metadatas[0].get("normalized_query")
                 if metadatas[0].get("namespace") != namespace:
                     return None
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.warning("SemanticCache vector metadata fetch failed: %s", exc)
             return None
         if not normalised:
@@ -449,7 +448,7 @@ class SemanticCache:
                     (ns, norm_query, query, answer_text, mm_str, reasoning_str),
                 )
                 conn.commit()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             sqlite_ok = False
             logger.warning("SemanticCache SQLite store failed: %s", exc)
 
@@ -468,7 +467,7 @@ class SemanticCache:
                     "raw_query": query[:500],
                 }],
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             vector_ok = False
             logger.warning("SemanticCache vector store failed: %s", exc)
 
@@ -483,7 +482,7 @@ class SemanticCache:
                     (namespace, normalized_query),
                 )
                 conn.commit()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.warning("SemanticCache hit update failed: %s", exc)
 
     def list_cached_queries(self, limit: int = 50, namespace: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -503,7 +502,7 @@ class SemanticCache:
                         (self._namespace_key(namespace), limit),
                     ).fetchall()
                 return [dict(row) for row in rows]
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.warning("SemanticCache list failed: %s", exc)
             return []
 
@@ -535,7 +534,7 @@ class SemanticCache:
                 "total_hits": hits,
                 "in_memory_items": memory_items,
             }
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.warning("SemanticCache stats failed: %s", exc)
             return {
                 "total_cached_queries": len(self._memory_cache),

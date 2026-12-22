@@ -5,7 +5,7 @@ Multimodal Agentic AI Engine with PostgreSQL, Dedicated Simple DB Logging, Chrom
 
 import os
 import time
-from typing import Dict, Any, List, Optional
+from typing import Any, Optional
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, BackgroundTasks, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel

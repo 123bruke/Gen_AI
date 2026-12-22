@@ -221,14 +221,14 @@ class RedisCacheManager:
     def _dumps(value: Any) -> bytes:
         try:
             return pickle.dumps(value, protocol=_SERIALIZATION_PROTOCOL)
-        except Exception as exc:  # noqa: BLE001 - object may not be picklable
+        except Exception as exc:
             raise RedisCacheError(f"Value is not serializable: {exc}") from exc
 
     @staticmethod
     def _loads(raw: bytes) -> Any:
         try:
             return pickle.loads(raw)
-        except Exception as exc:  # noqa: BLE001 - corrupted or foreign payload
+        except Exception as exc:
             raise RedisCacheError(f"Cached value could not be deserialized: {exc}") from exc
 
     # ------------------------------------------------------------------ #
@@ -448,7 +448,7 @@ class RedisCacheManager:
         """close() that never raises, for application shutdown paths."""
         try:
             self.close()
-        except Exception:  # noqa: BLE001 - shutdown must not fail
+        except Exception:
             logger.debug("Error while closing Redis cache", exc_info=True)
 
 

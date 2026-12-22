@@ -4,8 +4,33 @@ Validates Multi-Tool Execution, Geolocation Grounding, Math Calculation,
 and Google-Style Divided Multimodal Response Synthesis.
 """
 
+import os
+import sqlite3
+
 import pytest
+
 from app.agents.orchestrator import agent_orchestrator
+
+
+@pytest.fixture(autouse=True)
+def _clear_semantic_cache():
+    backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "backend"))
+    db_path = os.path.join(backend_dir, "storage", "visionrag_semantic_cache.db")
+    try:
+        if os.path.exists(db_path):
+            with sqlite3.connect(db_path) as conn:
+                conn.execute("DELETE FROM semantic_cache")
+                conn.commit()
+    except Exception:
+        pass
+    vector_path = os.path.join(backend_dir, "storage", "chromadb", "semantic_cache_vectors.json")
+    try:
+        if os.path.exists(vector_path):
+            with open(vector_path, "w", encoding="utf-8") as handle:
+                handle.write("{}")
+    except Exception:
+        pass
+    yield
 
 def test_agent_orchestrator_ethiopian_query(sample_ethiopian_query):
     response = agent_orchestrator.plan_and_execute(sample_ethiopian_query)

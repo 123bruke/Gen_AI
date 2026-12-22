@@ -18,10 +18,6 @@ Autonomous multi-agent coordinator that:
 from typing import Dict, Any, List, Optional
 import os
 import re
-import requests
-import json
-import uuid
-import datetime
 
 from app.agents.tools import tools_registry
 from app.rag.hybrid_retriever import hybrid_retriever
@@ -491,6 +487,10 @@ class AgenticOrchestrator:
             result_value = calc_res.get("result")
             if result_value is not None and str(result_value) not in (synthesized_text or ""):
                 synthesized_text = f"{synthesized_text}\n\n**Calculation Result**: {result_value}"
+
+        # Surface vision findings explicitly when an image was analyzed.
+        if vision_analysis:
+            synthesized_text = f"{synthesized_text}\n\nVisual Intelligence: {vision_analysis.get('visualSummary', 'image analyzed')}"
 
         # 6. Context-Aware Re-ranking & Discovery of YouTube Videos and Images using synthesized output & query
         if budget["videos"] > 0 and not direct_yt_id:

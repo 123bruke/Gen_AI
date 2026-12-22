@@ -138,7 +138,7 @@ class YOLODetector:
         if faces:
             detections.extend(faces)
 
-        img, name = self._to_cv2_image(source)
+        img, _ = self._to_cv2_image(source)
         if img is not None and not detections:
             h, w = img.shape[:2]
             # Check if this resembles a document, whiteboard or person
@@ -299,6 +299,18 @@ class YOLODetector:
             logger.error(f"Failed to record YOLO detection to visible DB: {e}")
 
         return result_payload
+
+    def summarize_detections(self, detections: List[Dict[str, Any]]) -> str:
+        """Build a short human-readable summary of detection results."""
+        counts: Dict[str, int] = {}
+        for det in detections or []:
+            label = str(det.get("label", "object"))
+            counts[label] = counts.get(label, 0) + 1
+        parts = []
+        for label, count in counts.items():
+            plural = label if count == 1 else f"{label}s"
+            parts.append(f"{count} {plural}" if count > 1 else label)
+        return ", ".join(parts) if parts else "no detections"
 
     def is_healthy(self) -> bool:
         return True

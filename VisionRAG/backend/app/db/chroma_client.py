@@ -133,7 +133,7 @@ class LocalVectorCollection:
             if not isinstance(data, dict):
                 raise ValueError("storage root must be a JSON object")
             self.records = data
-        except Exception as exc:  # noqa: BLE001 - keep the app usable, log loudly
+        except Exception as exc:
             logger.error("Could not load vector storage %s: %s", self.storage_file, exc)
             self.records = {}
 
@@ -372,7 +372,7 @@ class ChromaVectorStore:
                     self.client = client
                     logger.info("Connected to ChromaDB HTTP server at %s:%s", self.host, self.port)
                     return
-        except Exception as exc:  # noqa: BLE001 - server is optional
+        except Exception as exc:
             logger.debug("ChromaDB HTTP probe at %s:%s did not succeed: %s", self.host, self.port, exc)
 
         # 2. Persistent embedded Chroma client, when the build supports it.
@@ -387,7 +387,7 @@ class ChromaVectorStore:
             self.client = client
             logger.info("Using persistent ChromaDB client at %s", self.persist_dir)
             return
-        except Exception as exc:  # noqa: BLE001 - fall through to JSON store
+        except Exception as exc:
             logger.warning(
                 "Persistent ChromaDB client is unavailable (%s). Using local vector fallback at %s",
                 exc,
@@ -421,7 +421,7 @@ class ChromaVectorStore:
             return True
         except VectorValidationError:
             raise
-        except Exception as exc:  # noqa: BLE001 - backend failure must be visible
+        except Exception as exc:
             logger.error("Vector upsert failed for %d item(s): %s", len(ids), exc)
             raise
 
@@ -462,7 +462,7 @@ class ChromaVectorStore:
             result = self.collection.query(**query_kwargs)
         except VectorValidationError:
             raise
-        except Exception as exc:  # noqa: BLE001 - backend failure must be visible
+        except Exception as exc:
             logger.error("Vector query failed: %s", exc)
             raise
         return result
@@ -492,7 +492,7 @@ class ChromaVectorStore:
             }
         except VectorValidationError:
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.error("Vector get failed: %s", exc)
             raise
 
@@ -517,7 +517,7 @@ class ChromaVectorStore:
             return max(0, before - self.collection.count())
         except VectorValidationError:
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.error("Vector delete failed: %s", exc)
             raise
 
@@ -525,7 +525,7 @@ class ChromaVectorStore:
         """Number of vectors in the active collection."""
         try:
             return int(self.collection.count())
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.error("Vector count failed: %s", exc)
             raise
 
@@ -538,7 +538,7 @@ class ChromaVectorStore:
             return [self.collection_name]
         try:
             return [c.name for c in self.client.list_collections()]
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.error("Could not list Chroma collections: %s", exc)
             raise
 
