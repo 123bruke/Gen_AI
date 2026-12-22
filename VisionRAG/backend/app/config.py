@@ -40,6 +40,24 @@ class Settings(BaseSettings):
     # Gemini API Key (Temporary or Permanent)
     GEMINI_API_KEY: Optional[str] = os.getenv("GEMINI_API_KEY", "")
 
+    # Redis cache (optional shared cache; an in-memory fallback is used when down)
+    REDIS_HOST: str = os.getenv("REDIS_HOST", "localhost")
+    REDIS_PORT: int = int(os.getenv("REDIS_PORT", "6379"))
+    REDIS_DB: int = int(os.getenv("REDIS_DB", "0"))
+    REDIS_PASSWORD: Optional[str] = os.getenv("REDIS_PASSWORD", None)
+    REDIS_SSL: bool = os.getenv("REDIS_SSL", "false").lower() in ("1", "true", "yes")
+    REDIS_TTL_SECONDS: int = int(os.getenv("REDIS_TTL_SECONDS", "3600"))
+    REDIS_ALLOW_FLUSH: bool = os.getenv("REDIS_ALLOW_FLUSH", "false").lower() in ("1", "true", "yes")
+
+    # ChromaDB vector store
+    CHROMADB_HOST: str = os.getenv("CHROMADB_HOST", "127.0.0.1")
+    CHROMADB_PORT: int = int(os.getenv("CHROMADB_PORT", "8001"))
+    CHROMADB_PERSIST_DIR: Optional[str] = os.getenv("CHROMADB_PERSIST_DIR", None)
+    CHROMADB_COLLECTION: str = os.getenv("CHROMADB_COLLECTION", "ethiopia_multimodal_knowledge")
+
+    # Semantic cache similarity threshold (cosine similarity, 0..1)
+    SEMANTIC_CACHE_THRESHOLD: float = float(os.getenv("SEMANTIC_CACHE_THRESHOLD", "0.78"))
+
     @property
     def postgres_connection_string(self) -> str:
         if self.DATABASE_URL:

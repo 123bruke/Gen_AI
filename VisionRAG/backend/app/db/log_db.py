@@ -11,6 +11,9 @@ import json
 import datetime
 from typing import List, Dict, Any, Optional
 
+logger = logging.getLogger("visionrag.cache.logdb")
+
+
 class SimpleLogDatabase:
     """Manages the separate simple logging database section."""
 
@@ -25,9 +28,13 @@ class SimpleLogDatabase:
         
         self._init_db()
 
+    def _connect(self) -> sqlite3.Connection:
+        # A busy timeout keeps concurrent writers from failing immediately.
+        return sqlite3.connect(self.db_path, timeout=5.0)
+
     def _init_db(self):
         """Creates the progress and audit logging table in the separate simple DB."""
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             cursor = conn.cursor()
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS system_progress_logs (
@@ -56,20 +63,25 @@ class SimpleLogDatabase:
         details: Optional[Dict[str, Any]] = None
     ) -> int:
         """Insert a log record into the separate simple DB."""
-        details_str = json.dumps(details) if details else None
-        now = datetime.datetime.utcnow().isoformat()
         try:
-            with sqlite3.connect(self.db_path) as conn:
+            details_str = json.dumps(details, default=str) if details else None
+        except Exception as exc:  # noqa: BLE001 - keep the log record anyway
+            details_str = json.dumps({"serialization_error": str(exc)})
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        try:
+            with self._connect() as conn:
                 cursor = conn.cursor()
                 cursor.execute("""
                     INSERT INTO system_progress_logs (timestamp, level, logger_name, event_type, message, user_id, details)
                     VALUES (?, ?, ?, ?, ?, ?, ?)
                 """, (now, level, logger_name, event_type, message, user_id, details_str))
                 conn.commit()
-                return cursor.lastrowid
-        except Exception as e:
-            # Avoid crashing if logging store has issue
-            print(f"[Logging DB Error]: {e}")
+                log_id = int(cursor.lastrowid)
+                if log_id <= 0:
+                    raise sqlite3.DatabaseError("insert did not return a row id")
+                return log_id
+        except Exception as e:  # noqa: BLE001 - logging must not crash callers
+            logger.error("Logging DB insert failed: %s", e)
             return -1
 
     def record_event(
@@ -102,37 +114,53 @@ class SimpleLogDatabase:
         )
 
 
+    @staticmethod
+    def _where_clause(
+        level: Optional[str] = None,
+        event_type: Optional[str] = None,
+        user_id: Optional[str] = None,
+        search: Optional[str] = None,
+    ) -> tuple[str, list]:
+        query = " WHERE 1=1"
+        params: list = []
+        if level:
+            query += " AND level = ?"
+            params.append(level.upper())
+        if event_type:
+            query += " AND event_type = ?"
+            params.append(event_type)
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        if search:
+            query += " AND (message LIKE ? OR event_type LIKE ?)"
+            pattern = f"%{search}%"
+            params.extend([pattern, pattern])
+        return query, params
+
     def get_logs(
         self,
         limit: int = 100,
         level: Optional[str] = None,
         event_type: Optional[str] = None,
-        user_id: Optional[str] = None
+        user_id: Optional[str] = None,
+        offset: int = 0,
+        search: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        """Retrieve recent progress logs from the separate simple DB section."""
-        with sqlite3.connect(self.db_path) as conn:
+        """Retrieve recent progress logs, newest first, with optional filters and offset."""
+        if limit is None or int(limit) <= 0:
+            raise ValueError("limit must be a positive integer")
+        if offset is None or int(offset) < 0:
+            raise ValueError("offset must be a non-negative integer")
+        where, params = self._where_clause(level, event_type, user_id, search)
+        query = "SELECT * FROM system_progress_logs" + where + " ORDER BY id DESC LIMIT ? OFFSET ?"
+        params.extend([int(limit), int(offset)])
+        with self._connect() as conn:
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
-            
-            query = "SELECT * FROM system_progress_logs WHERE 1=1"
-            params = []
-            
-            if level:
-                query += " AND level = ?"
-                params.append(level.upper())
-            if event_type:
-                query += " AND event_type = ?"
-                params.append(event_type)
-            if user_id:
-                query += " AND user_id = ?"
-                params.append(user_id)
-                
-            query += " ORDER BY id DESC LIMIT ?"
-            params.append(limit)
-            
             cursor.execute(query, params)
             rows = cursor.fetchall()
-            
+
             logs = []
             for r in rows:
                 item = dict(r)
@@ -144,15 +172,58 @@ class SimpleLogDatabase:
                 logs.append(item)
             return logs
 
-    def count(self) -> int:
-        with sqlite3.connect(self.db_path) as conn:
+    def get_logs_paginated(
+        self,
+        page: int = 1,
+        page_size: int = 50,
+        level: Optional[str] = None,
+        event_type: Optional[str] = None,
+        user_id: Optional[str] = None,
+        search: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Return one page of logs plus pagination metadata."""
+        if int(page) < 1:
+            raise ValueError("page must be >= 1")
+        if int(page_size) <= 0:
+            raise ValueError("page_size must be > 0")
+        page = int(page)
+        page_size = int(page_size)
+        total = self.count(level=level, event_type=event_type, user_id=user_id, search=search)
+        items = self.get_logs(
+            limit=page_size,
+            offset=(page - 1) * page_size,
+            level=level,
+            event_type=event_type,
+            user_id=user_id,
+            search=search,
+        )
+        total_pages = (total + page_size - 1) // page_size if total else 0
+        return {
+            "items": items,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "has_next": page < total_pages,
+            "has_previous": page > 1,
+        }
+
+    def count(
+        self,
+        level: Optional[str] = None,
+        event_type: Optional[str] = None,
+        user_id: Optional[str] = None,
+        search: Optional[str] = None,
+    ) -> int:
+        where, params = self._where_clause(level, event_type, user_id, search)
+        with self._connect() as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT COUNT(*) FROM system_progress_logs")
-            return cursor.fetchone()[0]
+            cursor.execute("SELECT COUNT(*) FROM system_progress_logs" + where, params)
+            return int(cursor.fetchone()[0])
 
     def get_stats(self) -> Dict[str, Any]:
         """Aggregate statistical summary of progress and vision events."""
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             cursor = conn.cursor()
             cursor.execute("SELECT COUNT(*) FROM system_progress_logs")
             total = cursor.fetchone()[0]

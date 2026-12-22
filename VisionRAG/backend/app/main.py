@@ -69,6 +69,14 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 class AudioSynthesizeRequest(BaseModel):
     text: str
 
+@app.on_event("shutdown")
+def on_shutdown():
+    try:
+        redis_cache.close_quietly()
+    except Exception:
+        pass
+
+
 @app.on_event("startup")
 def on_startup():
     db_status = postgres_manager.get_status()

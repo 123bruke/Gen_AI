@@ -317,7 +317,7 @@ class RedisCacheManager:
         if client is not None:
             try:
                 if ttl_seconds:
-                    client.setex(key, int(ttl_seconds), payload)
+                    client.set(key, payload, ex=int(ttl_seconds))
                 else:
                     client.set(key, payload)
                 # Keep memory cache consistent with Redis.

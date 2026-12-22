@@ -88,9 +88,15 @@ def _validate_batch(
                 meta = {}
             if not isinstance(meta, dict):
                 raise VectorValidationError("every metadata entry must be a dict")
-            for key in meta:
+            for key, value in meta.items():
                 if not isinstance(key, str):
                     raise VectorValidationError("metadata keys must be strings")
+                if value is not None and not isinstance(value, (str, int, float, bool)):
+                    raise VectorValidationError(
+                        f"metadata value for '{key}' must be a string, number, boolean, or null"
+                    )
+                if isinstance(value, float) and not math.isfinite(value):
+                    raise VectorValidationError(f"metadata value for '{key}' contains NaN or infinity")
 
     return ids_list, clean_embeddings, clean_documents, clean_metadatas
 
