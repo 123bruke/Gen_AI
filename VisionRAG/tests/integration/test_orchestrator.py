@@ -17,7 +17,7 @@ def test_agent_orchestrator_ethiopian_query(sample_ethiopian_query):
     metadata = response.get("agent_metadata", {})
     executed_tools = metadata.get("executed_tools", [])
     assert "chromadb_hybrid_retriever" in executed_tools
-    assert "google_maps" in executed_tools
+    assert "map_searcher_agent" in executed_tools
 
     # Verify Google-style divided multimodal response structures
     multimodal = response.get("multimodal", {})
@@ -25,7 +25,7 @@ def test_agent_orchestrator_ethiopian_query(sample_ethiopian_query):
     assert "videos" in multimodal
     assert "news" in multimodal
     assert "maps" in multimodal
-    assert "papers" in multimodal
+    assert "books" in multimodal
 
     # Verify items are populated
     assert len(multimodal["images"]) > 0
@@ -49,5 +49,5 @@ def test_agent_orchestrator_with_image_attachment():
 
     metadata = response.get("agent_metadata", {})
     executed_tools = metadata.get("executed_tools", [])
-    assert "yolo_vision" in executed_tools
+    assert "image_processor_and_vision_agent" in executed_tools
     assert "Visual Intelligence" in response["text"]

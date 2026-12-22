@@ -486,6 +486,12 @@ class AgenticOrchestrator:
             gemini_key=gemini_key
         )
 
+        # Surface calculator results explicitly when a calculation was performed.
+        if calc_res is not None:
+            result_value = calc_res.get("result")
+            if result_value is not None and str(result_value) not in (synthesized_text or ""):
+                synthesized_text = f"{synthesized_text}\n\n**Calculation Result**: {result_value}"
+
         # 6. Context-Aware Re-ranking & Discovery of YouTube Videos and Images using synthesized output & query
         if budget["videos"] > 0 and not direct_yt_id:
             try:
