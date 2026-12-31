@@ -142,19 +142,68 @@ class EducationalImageEncoder:
         except Exception as e:
             app_logger.warning(f"Error saving visual cache: {e}")
 
+    def _resolve_model_path(self) -> str:
+        """Resolve a usable local path for the CLIP model."""
+        if os.path.isdir(self.model_name) and os.path.exists(os.path.join(self.model_name, "config.json")):
+            return self.model_name
+        cache_roots = []
+        for env_var in ("HF_HOME", "HUGGINGFACE_HUB_CACHE", "TRANSFORMERS_CACHE"):
+            val = os.getenv(env_var)
+            if val:
+                cache_roots.append(val)
+        cache_roots.append(os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub"))
+        repo_dir_name = "models--" + self.model_name.replace("/", "--")
+        for root in cache_roots:
+            repo_dir = os.path.join(root, repo_dir_name)
+            snapshots_dir = os.path.join(repo_dir, "snapshots")
+            if not os.path.isdir(snapshots_dir):
+                continue
+            try:
+                snapshots = sorted(os.listdir(snapshots_dir), reverse=True)
+            except OSError:
+                continue
+            for snap in snapshots:
+                snap_path = os.path.join(snapshots_dir, snap)
+                if os.path.exists(os.path.join(snap_path, "preprocessor_config.json")) and os.path.exists(os.path.join(snap_path, "config.json")):
+                    return snap_path
+        return self.model_name
+
+    @property
+    def is_available(self) -> bool:
+        return self._clip_model is not None and self._clip_processor is not None
+
+    @property
+    def model_available(self) -> bool:
+        return self.is_available
+
+    @property
+    def status(self) -> str:
+        if self._init_error:
+            return "unavailable"
+        if self.is_available:
+            return "ready"
+        if not self._initialized:
+            return "not_initialized"
+        return "degraded"
+
     def _init_clip(self):
         """Lazy loader for Hugging Face CLIP weights."""
-        if not self._initialized:
-            try:
-                from transformers import CLIPProcessor, CLIPModel
-                self._clip_processor = CLIPProcessor.from_pretrained(self.model_name, local_files_only=False)
-                self._clip_model = CLIPModel.from_pretrained(self.model_name, local_files_only=False)
-                self._clip_model.eval()
-                self._initialized = True
-                app_logger.info("HF CLIP model initialized for EducationalImageEncoder.")
-            except Exception as e:
-                app_logger.info(f"HF CLIP model unavailable, using dense visual representation: {e}")
-                self._initialized = True
+        if self._initialized:
+            return
+        self._initialized = True
+        self._init_error = None
+        try:
+            from transformers import CLIPProcessor, CLIPModel
+            model_path = self._resolve_model_path()
+            self._clip_processor = CLIPProcessor.from_pretrained(model_path, local_files_only=True)
+            self._clip_model = CLIPModel.from_pretrained(model_path, local_files_only=True)
+            self._clip_model.eval()
+            app_logger.info("HF CLIP model initialized for EducationalImageEncoder.")
+        except Exception as e:
+            self._clip_model = None
+            self._clip_processor = None
+            self._init_error = str(e)
+            app_logger.error(f"HF CLIP model unavailable: {e}")
 
     def classify_educational_style(self, image_input: Union[str, Image.Image], hints: Optional[str] = None) -> Dict[str, Any]:
         """
