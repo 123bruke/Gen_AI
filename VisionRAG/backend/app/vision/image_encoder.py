@@ -24,6 +24,29 @@ import datetime
 from app.db.log_db import log_database, app_logger
 
 CACHE_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "data", "raw", "images", ".educational_encoder_cache.pkl"))
+CACHE_VERSION = 2
+
+
+class EmbeddingModelError(Exception):
+    """Raised when the embedding model cannot be loaded or used."""
+    pass
+
+
+class EmbeddingModelUnavailableError(EmbeddingModelError):
+    """Raised when the CLIP embedding model is unavailable."""
+    pass
+
+
+class EmbeddingDimensionError(EmbeddingModelError):
+    """Raised when an embedding has an unexpected dimension or dtype."""
+    pass
+
+
+# Backwards-friendly aliases for callers / tests that use different names.
+ModelUnavailableError = EmbeddingModelUnavailableError
+CLIPModelUnavailableError = EmbeddingModelUnavailableError
+ModelLoadError = EmbeddingModelError
+EmbeddingUnavailableError = EmbeddingModelUnavailableError
 
 # Canonical archetypes for educational style classification
 EDUCATIONAL_STYLES = {
@@ -73,15 +96,38 @@ class EducationalImageEncoder:
         self._clip_model = None
         self._clip_processor = None
         self._initialized = False
+        self._init_error: Optional[str] = None
         self._cache: Dict[str, np.ndarray] = {}
+        self._cache_version: int = CACHE_VERSION
         self._load_cache()
 
     def _load_cache(self):
-        """Loads cached visual embeddings from disk."""
+        """Loads cached visual embeddings from disk.
+
+        Legacy caches produced by the old deterministic fallback are invalidated
+        once so synthetic vectors are never reused as genuine embeddings.
+        """
+        marker = CACHE_PATH + ".v2"
+        if not os.path.exists(marker):
+            try:
+                if os.path.exists(CACHE_PATH):
+                    os.remove(CACHE_PATH)
+            except Exception:
+                pass
+            try:
+                with open(marker, "w") as f:
+                    f.write("v2")
+            except Exception:
+                pass
+
         if os.path.exists(CACHE_PATH):
             try:
                 with open(CACHE_PATH, "rb") as f:
-                    self._cache = pickle.load(f)
+                    loaded = pickle.load(f)
+                if isinstance(loaded, dict):
+                    self._cache = loaded
+                else:
+                    self._cache = {}
                 app_logger.info(f"Loaded {len(self._cache)} cached visual embeddings from {CACHE_PATH}")
             except Exception as e:
                 self._cache = {}
