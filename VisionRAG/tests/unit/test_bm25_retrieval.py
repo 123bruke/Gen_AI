@@ -6,6 +6,13 @@ from app.rag.bm25_index import BM25Index
 from app.rag.hybrid_retriever import HybridRetriever, RetrievalError
 
 
+@pytest.fixture(autouse=True)
+def isolate_cache(monkeypatch):
+    import app.rag.hybrid_retriever as hybrid_module
+
+    monkeypatch.setattr(hybrid_module, "cache_manager", FakeCache())
+
+
 class FakeVectorStore:
     def __init__(self, records: List[Dict[str, Any]], dense_ids: Optional[List[str]] = None):
         self.records = {record["id"]: record for record in records}
@@ -141,7 +148,7 @@ def test_hybrid_search_includes_independent_sparse_candidates_and_fuses_ranks():
     both = next(item for item in results if item["id"] == "both")
     sparse = next(item for item in results if item["id"] == "sparse")
     assert both["retrieval_methods"] == ["dense", "bm25"]
-    assert both["rrf_score"] == pytest.approx(2 / 61)
+    assert both["rrf_score"] == pytest.approx((1 / 61) + (1 / 62))
     assert sparse["retrieval_methods"] == ["bm25"]
     assert sparse["retrieval_mode"] == "bm25_only"
 
