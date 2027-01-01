@@ -41,6 +41,21 @@ https://github.com/user-attachments/assets/8535e908-c836-4800-bf03-08896b49b57e
 - **Hands-Free Voice Chat:** Fullscreen overlay with a pulsing, fluid 3D glowing voice orb that listens, transcribes in real-time, and speaks back assistant responses using natural speech synthesis.
 - **Live Camera / Video Stream Mode:** Live camera feed integration (`getUserMedia`) with simulated ColPali target bounding box overlays and one-click frame capture for direct RAG visual inquiry.
 
+### Audio transcription configuration
+
+Production audio transcription is supplied by the providers configured in `TRANSCRIPTION_PROVIDERS`
+(default: `gemini,whisper`). Gemini transcription requires `GEMINI_API_KEY` or a per-request key.
+Local Whisper requires `ENABLE_HEAVY_TRANSFORMERS=true` and downloads or uses the model configured
+by `WHISPER_MODEL` (default: `openai/whisper-tiny`). Transcription does not use demonstration text:
+only recognized model output is accepted.
+
+Supported uploads include WAV, MP3, WebM, OGG, MP4/M4A, and FLAC. Configure
+`AUDIO_MAX_BYTES` (default 25 MB), `AUDIO_MAX_DURATION_SECONDS` (default 300 seconds), and
+`TRANSCRIPTION_TIMEOUT_SECONDS` (default 30 seconds). Failure codes include
+`AUDIO_VALIDATION_ERROR`, `UNSUPPORTED_AUDIO_FORMAT`, `EMPTY_AUDIO`,
+`TRANSCRIPTION_MODEL_UNAVAILABLE`, `TRANSCRIPTION_TIMEOUT`, and
+`TRANSCRIPTION_PROCESSING_ERROR`.
+
 ### 6. Comprehensive Settings Panel
 - **General:** Theme options, typewriter speed tuning, replay intro splash.
 - **RAG & Retrieval:** Top-K retrieved chunks (1–10), similarity threshold (0.50–0.95), and neural reranker toggles.
