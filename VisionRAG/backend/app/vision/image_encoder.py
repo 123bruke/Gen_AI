@@ -142,19 +142,68 @@ class EducationalImageEncoder:
         except Exception as e:
             app_logger.warning(f"Error saving visual cache: {e}")
 
+    def _resolve_model_path(self) -> str:
+        """Resolve a usable local path for the CLIP model."""
+        if os.path.isdir(self.model_name) and os.path.exists(os.path.join(self.model_name, "config.json")):
+            return self.model_name
+        cache_roots = []
+        for env_var in ("HF_HOME", "HUGGINGFACE_HUB_CACHE", "TRANSFORMERS_CACHE"):
+            val = os.getenv(env_var)
+            if val:
+                cache_roots.append(val)
+        cache_roots.append(os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub"))
+        repo_dir_name = "models--" + self.model_name.replace("/", "--")
+        for root in cache_roots:
+            repo_dir = os.path.join(root, repo_dir_name)
+            snapshots_dir = os.path.join(repo_dir, "snapshots")
+            if not os.path.isdir(snapshots_dir):
+                continue
+            try:
+                snapshots = sorted(os.listdir(snapshots_dir), reverse=True)
+            except OSError:
+                continue
+            for snap in snapshots:
+                snap_path = os.path.join(snapshots_dir, snap)
+                if os.path.exists(os.path.join(snap_path, "preprocessor_config.json")) and os.path.exists(os.path.join(snap_path, "config.json")):
+                    return snap_path
+        return self.model_name
+
+    @property
+    def is_available(self) -> bool:
+        return self._clip_model is not None and self._clip_processor is not None
+
+    @property
+    def model_available(self) -> bool:
+        return self.is_available
+
+    @property
+    def status(self) -> str:
+        if self._init_error:
+            return "unavailable"
+        if self.is_available:
+            return "ready"
+        if not self._initialized:
+            return "not_initialized"
+        return "degraded"
+
     def _init_clip(self):
         """Lazy loader for Hugging Face CLIP weights."""
-        if not self._initialized:
-            try:
-                from transformers import CLIPProcessor, CLIPModel
-                self._clip_processor = CLIPProcessor.from_pretrained(self.model_name, local_files_only=False)
-                self._clip_model = CLIPModel.from_pretrained(self.model_name, local_files_only=False)
-                self._clip_model.eval()
-                self._initialized = True
-                app_logger.info("HF CLIP model initialized for EducationalImageEncoder.")
-            except Exception as e:
-                app_logger.info(f"HF CLIP model unavailable, using dense visual representation: {e}")
-                self._initialized = True
+        if self._initialized:
+            return
+        self._initialized = True
+        self._init_error = None
+        try:
+            from transformers import CLIPProcessor, CLIPModel
+            model_path = self._resolve_model_path()
+            self._clip_processor = CLIPProcessor.from_pretrained(model_path, local_files_only=True)
+            self._clip_model = CLIPModel.from_pretrained(model_path, local_files_only=True)
+            self._clip_model.eval()
+            app_logger.info("HF CLIP model initialized for EducationalImageEncoder.")
+        except Exception as e:
+            self._clip_model = None
+            self._clip_processor = None
+            self._init_error = str(e)
+            app_logger.error(f"HF CLIP model unavailable: {e}")
 
     def classify_educational_style(self, image_input: Union[str, Image.Image], hints: Optional[str] = None) -> Dict[str, Any]:
         """
@@ -189,6 +238,20 @@ class EducationalImageEncoder:
             "is_moe_curriculum_aligned": True
         }
 
+    def _validate_embedding(self, vec: np.ndarray) -> None:
+        if not isinstance(vec, np.ndarray):
+            raise EmbeddingDimensionError(f"embedding must be a numpy array, got {type(vec)}")
+        if vec.ndim != 1:
+            raise EmbeddingDimensionError(f"embedding must be 1-dimensional, got shape {vec.shape}")
+        if vec.shape[0] != self.dimension:
+            raise EmbeddingDimensionError(
+                f"embedding dimension {vec.shape[0]} does not match expected dimension {self.dimension}"
+            )
+        if not np.issubdtype(vec.dtype, np.floating):
+            raise EmbeddingDimensionError(f"embedding dtype must be floating point, got {vec.dtype}")
+        if not np.all(np.isfinite(vec)):
+            raise EmbeddingDimensionError("embedding contains NaN or infinite values")
+
     def encode_image(self, image_input: Union[str, Image.Image, bytes], cache_key: Optional[str] = None) -> np.ndarray:
         """
         Encodes an educational image or diagram into a normalized 512-dimensional vector.
@@ -217,6 +280,12 @@ class EducationalImageEncoder:
             pil_img = image_input.convert("RGB")
 
         self._init_clip()
+        if not self.is_available:
+            raise EmbeddingModelUnavailableError(
+                f"CLIP embedding model '{self.model_name}' is unavailable: {self._init_error or 'model not loaded'}"
+            )
+        if pil_img is None:
+            raise ValueError("image_input must be a valid image path, bytes, or PIL Image")
 
         if self._clip_model is not None and self._clip_processor is not None and pil_img is not None:
             try:
@@ -231,27 +300,23 @@ class EducationalImageEncoder:
                     else:
                         feat = out[0].cpu().numpy().flatten()
 
-                norm = np.linalg.norm(feat)
-                norm_vec = feat / norm if norm > 0 else feat
+                feat = np.asarray(feat, dtype=np.float32).flatten()
+                self._validate_embedding(feat)
+                norm = float(np.linalg.norm(feat))
+                norm_vec = (feat / norm if norm > 0 else feat).astype(np.float32)
                 if key:
                     self._cache[key] = norm_vec
                     self._save_cache()
                 return norm_vec
+            except EmbeddingModelError:
+                raise
             except Exception as e:
-                app_logger.warning(f"CLIP forward pass note: {e}")
+                app_logger.error(f"CLIP image encoding failed: {e}")
+                raise EmbeddingModelError(f"CLIP image encoding failed: {e}") from e
 
-        # Deterministic visual representation fallback
-        seed_str = key if key else "educational_diagram_buffer"
-        np.random.seed(abs(hash(seed_str)) % (2**32))
-        vec = np.random.randn(self.dimension).astype(np.float32)
-        norm = np.linalg.norm(vec)
-        norm_vec = vec / (norm if norm > 0 else 1.0)
-        
-        if key:
-            self._cache[key] = norm_vec
-            self._save_cache()
-            
-        return norm_vec
+        raise EmbeddingModelUnavailableError(
+            f"CLIP embedding model '{self.model_name}' is unavailable"
+        )
 
     def encode_text(self, text: Union[str, List[str]]) -> np.ndarray:
         """
