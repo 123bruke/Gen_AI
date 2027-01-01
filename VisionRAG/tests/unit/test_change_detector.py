@@ -4,6 +4,7 @@ import pytest
 import requests
 from app.storage.change_detector import (
     ChangeDetector,
+    DetectionResult,
     VerificationStatus,
 )
 
@@ -65,6 +66,7 @@ def test_content_hash_is_sha256_of_actual_bytes(monkeypatch):
 
     assert result.status is VerificationStatus.CHANGED
     assert result.content_hash == hashlib.sha256(body).hexdigest()
+    assert result.content == body
     assert result.metadata["content_length"] == len(body)
     assert response.closed
 
@@ -142,6 +144,44 @@ def test_resource_over_download_limit_is_unknown_not_unchanged(monkeypatch):
     assert result.has_changed is None
     assert result.content_hash == "saved-hash"
     assert result.metadata["last_verified_at"] == "saved-time"
+
+
+def test_metadata_store_preserves_last_verified_values_after_failure(tmp_path):
+    from app.db.metadata_store import MetadataReferenceStore
+
+    store = MetadataReferenceStore(str(tmp_path / "references.db"))
+    url = "https://example.org/metadata-test"
+    store.record_verification(
+        "resource-1",
+        url,
+        {
+            "verification_status": "CHANGED",
+            "content_hash": "verified-hash",
+            "etag": '"verified-etag"',
+            "last_modified": "verified-date",
+            "content_length": 123,
+            "last_verified_at": "verified-time",
+        },
+    )
+    store.record_verification(
+        "resource-1",
+        url,
+        {
+            "verification_status": "UNAVAILABLE",
+            "error_code": "REQUEST_TIMEOUT",
+            "error": "The remote resource request timed out.",
+        },
+    )
+
+    reference = store.get_reference_by_url(url)
+    assert reference is not None
+    assert reference["content_hash"] == "verified-hash"
+    assert reference["etag"] == '"verified-etag"'
+    assert reference["last_modified"] == "verified-date"
+    assert reference["content_length"] == 123
+    assert reference["last_verified_at"] == "verified-time"
+    assert reference["verification_status"] == "UNAVAILABLE"
+    assert reference["error_code"] == "REQUEST_TIMEOUT"
 
 
 def test_http_error_is_unavailable_and_preserves_verified_metadata(monkeypatch):
