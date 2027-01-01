@@ -18,7 +18,10 @@ from app.db.postgres_db import postgres_manager
 from app.db.log_db import log_database, app_logger
 from app.storage.ethiopian_crawler import ethiopian_crawler
 from app.vision.yolo_detector import yolo_detector
-from app.vision.audio_transcriber import audio_service
+from app.vision.audio_transcriber import (
+    audio_service,
+    AudioTranscriptionError,
+)
 
 # Routers
 from app.api.routes.auth import router as auth_router
@@ -68,6 +71,24 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 class AudioSynthesizeRequest(BaseModel):
     text: str
+
+
+async def _read_limited_audio(file: UploadFile) -> bytes:
+    max_bytes = int(os.getenv("AUDIO_MAX_BYTES", str(25 * 1024 * 1024)))
+    chunks = []
+    bytes_read = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        bytes_read += len(chunk)
+        if bytes_read > max_bytes:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "AUDIO_VALIDATION_ERROR", "message": f"The uploaded audio exceeds the {max_bytes}-byte limit."},
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 @app.on_event("shutdown")
 def on_shutdown():
@@ -208,10 +229,42 @@ async def transcribe_audio_endpoint(
     """
     Multimodal speech-to-text audio transcriber.
     """
-    audio_bytes = await file.read()
-    mime_type = file.content_type or "audio/wav"
-    result = audio_service.transcribe(audio_bytes, mime_type=mime_type, gemini_key=gemini_key)
-    return result
+    try:
+        audio_bytes = await _read_limited_audio(file)
+        mime_type = file.content_type or "audio/wav"
+        result = audio_service.transcribe(audio_bytes, mime_type=mime_type, gemini_key=gemini_key)
+        return {
+            "success": True,
+            "status": "completed",
+            "transcription": {
+                "text": result["text"],
+                "language": result.get("language", "auto"),
+                "confidence": result.get("confidence"),
+                "source": result.get("source"),
+            },
+            "error": None,
+        }
+    except AudioTranscriptionError as exc:
+        app_logger.warning(
+            "Audio transcription rejected",
+            extra={"event_type": exc.code, "details": {"status_code": exc.status_code}},
+        )
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": str(exc)},
+        )
+    except Exception as exc:
+        app_logger.error(
+            "Unexpected audio transcription failure",
+            extra={"event_type": "TRANSCRIPTION_PROCESSING_ERROR"},
+        )
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "TRANSCRIPTION_PROCESSING_ERROR",
+                "message": "The transcription request could not be processed.",
+            },
+        ) from exc
 
 @app.post("/api/audio/search")
 async def audio_search_endpoint(
@@ -224,27 +277,62 @@ async def audio_search_endpoint(
     2. Feeds the transcribed text into Agent Orchestrator & LLM.
     3. Returns full synthesized answer with multimodal citations.
     """
-    audio_bytes = await file.read()
-    mime_type = file.content_type or "audio/wav"
-    transcription = audio_service.transcribe(audio_bytes, mime_type=mime_type, gemini_key=gemini_key)
-    query_text = transcription.get("text", "").strip()
+    try:
+        audio_bytes = await _read_limited_audio(file)
+        mime_type = file.content_type or "audio/wav"
+        transcription = audio_service.transcribe(audio_bytes, mime_type=mime_type, gemini_key=gemini_key)
+        query_text = transcription.get("text", "").strip()
 
-    if not query_text:
-        raise HTTPException(status_code=400, detail="Could not transcribe audio into text.")
+        if not query_text:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "EMPTY_AUDIO", "message": "The recording produced no recognizable speech."},
+            )
 
-    # Execute RAG and multi-agent reasoning on the transcribed text
-    rag_result = agent_orchestrator.plan_and_execute(
-        prompt=query_text,
-        settings={"geminiApiKey": gemini_key} if gemini_key else None
-    )
+        rag_result = agent_orchestrator.plan_and_execute(
+            prompt=query_text,
+            settings={"geminiApiKey": gemini_key} if gemini_key else None
+        )
 
-    return {
-        "transcription": transcription,
-        "query": query_text,
-        "text": rag_result.get("text", ""),
-        "multimodal": rag_result.get("multimodal", {}),
-        "reasoning": rag_result.get("reasoning", "")
-    }
+        return {
+            "success": True,
+            "status": "completed",
+            "transcription": {
+                "text": transcription["text"],
+                "language": transcription.get("language", "auto"),
+                "confidence": transcription.get("confidence"),
+                "source": transcription.get("source"),
+            },
+            "error": None,
+            "transcribed_text": query_text,
+            "query": query_text,
+            "text": rag_result.get("text", ""),
+            "multimodal": rag_result.get("multimodal", {}),
+            "reasoning": rag_result.get("reasoning", ""),
+        }
+    except HTTPException:
+        raise
+    except AudioTranscriptionError as exc:
+        app_logger.warning(
+            "Audio search transcription rejected",
+            extra={"event_type": exc.code, "details": {"status_code": exc.status_code}},
+        )
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": str(exc)},
+        )
+    except Exception as exc:
+        app_logger.error(
+            "Unexpected audio search failure",
+            extra={"event_type": "TRANSCRIPTION_PROCESSING_ERROR"},
+        )
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "TRANSCRIPTION_PROCESSING_ERROR",
+                "message": "The transcription request could not be processed.",
+            },
+        ) from exc
 
 @app.post("/api/audio/synthesize")
 def synthesize_audio_endpoint(req: AudioSynthesizeRequest):

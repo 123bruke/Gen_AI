@@ -1417,7 +1417,10 @@ export class ChatArea {
       if (currentChat) {
         const uMsg = currentChat.messages.find((m) => m.id === userMsgId);
         if (uMsg) {
-          const qText = resp.transcribed_text || resp.query || (resp.transcription && resp.transcription.text) || 'Audio query';
+          const qText = resp.transcribed_text || resp.query || (resp.transcription && resp.transcription.text);
+          if (!qText) {
+            throw new Error('The transcription result did not contain recognized text.');
+          }
           uMsg.text = `🎙️ "${qText}"`;
         }
         const aMsg = currentChat.messages.find((m) => m.id === assistantMsgId);
@@ -1435,7 +1438,7 @@ export class ChatArea {
         const aMsg = currentChat.messages.find((m) => m.id === assistantMsgId);
         if (aMsg) {
           aMsg.isThinking = false;
-          aMsg.text = `Audio transcription/synthesis error: ${err.message}. Please verify audio device or Gemini API key in Settings.`;
+          aMsg.text = `Audio transcription failed: ${err.message} Please try the recording again.`;
         }
       }
     } finally {

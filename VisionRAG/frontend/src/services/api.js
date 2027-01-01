@@ -251,7 +251,12 @@ export class ApiService {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Audio transcription or reasoning failed.');
+      const detail = err.detail && typeof err.detail === 'object' ? err.detail : null;
+      const message = detail?.message || err.detail || 'Audio transcription or reasoning failed.';
+      const error = new Error(message);
+      error.code = detail?.code || 'AUDIO_PROCESSING_ERROR';
+      error.status = res.status;
+      throw error;
     }
     return await res.json();
   }
