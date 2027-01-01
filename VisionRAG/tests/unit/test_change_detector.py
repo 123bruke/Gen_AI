@@ -44,7 +44,9 @@ class FakeSession:
 def run_with_session(monkeypatch, responses, **detector_kwargs):
     session = FakeSession(responses)
     monkeypatch.setattr(requests, "Session", lambda: session)
-    detector = ChangeDetector(retries=0, backoff_factor=0, **detector_kwargs)
+    options = {"retries": 0, "backoff_factor": 0}
+    options.update(detector_kwargs)
+    detector = ChangeDetector(**options)
     monkeypatch.setattr(detector, "_validate_url", lambda url: None)
     return detector, session
 
