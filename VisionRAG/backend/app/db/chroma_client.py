@@ -7,12 +7,13 @@ All write and read methods validate inputs and report failures through
 exceptions and structured logs instead of returning empty results silently.
 """
 
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence
 import json
 import logging
 import math
 import os
 import tempfile
+import threading
 import time
 
 import numpy as np
@@ -343,6 +344,10 @@ class ChromaVectorStore:
         self.client = None
         self.collection = None
         self._use_fallback = False
+        self._write_lock = threading.RLock()
+        self._document_listeners: list[
+            tuple[Callable[[Dict[str, Any]], None], Callable[[List[str]], None]]
+        ] = []
         self._init_client()
 
     def _init_client(self) -> None:
@@ -412,12 +417,20 @@ class ChromaVectorStore:
         """Insert or replace vectors. Raises VectorValidationError on bad input."""
         ids, embeddings, documents, metadatas = _validate_batch(ids, embeddings, documents, metadatas)
         try:
-            self.collection.upsert(
-                ids=ids,
-                embeddings=embeddings,
-                documents=documents,
-                metadatas=metadatas,
-            )
+            with self._write_lock:
+                self.collection.upsert(
+                    ids=ids,
+                    embeddings=embeddings,
+                    documents=documents,
+                    metadatas=metadatas,
+                )
+                payload = {
+                    "ids": ids,
+                    "documents": documents,
+                    "metadatas": metadatas,
+                }
+                for on_upsert, _ in self._document_listeners:
+                    on_upsert(payload)
             return True
         except VectorValidationError:
             raise
@@ -505,16 +518,25 @@ class ChromaVectorStore:
         if not ids and not where_filter:
             raise VectorValidationError("delete requires 'ids' or 'where_filter'")
         try:
-            if self._use_fallback:
-                return self.collection.delete(ids=ids, where=where_filter)
-            kwargs: Dict[str, Any] = {}
-            if ids:
-                kwargs["ids"] = ids
-            if where_filter:
-                kwargs["where"] = where_filter
-            before = self.collection.count()
-            self.collection.delete(**kwargs)
-            return max(0, before - self.collection.count())
+            with self._write_lock:
+                ids_to_delete = self.get(ids=ids, where_filter=where_filter).get("ids", [])
+                if not ids_to_delete:
+                    return 0
+                if self._use_fallback:
+                    removed = self.collection.delete(ids=ids_to_delete)
+                else:
+                    kwargs: Dict[str, Any] = {}
+                    if ids_to_delete:
+                        kwargs["ids"] = ids_to_delete
+                    if where_filter and not ids:
+                        kwargs["where"] = where_filter
+                    before = self.collection.count()
+                    self.collection.delete(**kwargs)
+                    removed = max(0, before - self.collection.count())
+                if ids_to_delete:
+                    for _, on_delete in self._document_listeners:
+                        on_delete(ids_to_delete)
+                return removed
         except VectorValidationError:
             raise
         except Exception as exc:
@@ -528,6 +550,23 @@ class ChromaVectorStore:
         except Exception as exc:
             logger.error("Vector count failed: %s", exc)
             raise
+
+    def register_document_listener(
+        self,
+        on_upsert: Callable[[Dict[str, Any]], None],
+        on_delete: Callable[[List[str]], None],
+        on_snapshot: Optional[Callable[[Dict[str, Any]], None]] = None,
+    ) -> None:
+        """Subscribe an auxiliary index and initialize it from one consistent snapshot."""
+        with self._write_lock:
+            listener = (on_upsert, on_delete)
+            self._document_listeners.append(listener)
+            try:
+                snapshot = self.get()
+                (on_snapshot or on_upsert)(snapshot)
+            except Exception:
+                self._document_listeners.remove(listener)
+                raise
 
     def is_healthy(self) -> bool:
         """True when a real ChromaDB client is connected (not the local fallback)."""

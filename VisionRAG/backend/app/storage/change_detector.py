@@ -6,7 +6,7 @@ import logging
 import socket
 import time
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
@@ -32,6 +32,7 @@ class DetectionResult:
     status: VerificationStatus
     content_hash: str | None
     metadata: dict[str, Any]
+    content: bytes | None = field(default=None, repr=False, compare=False)
 
     @property
     def has_changed(self) -> bool | None:
@@ -295,13 +296,14 @@ class ChangeDetector:
                             or metadata.get("etag"),
                             "last_modified": response_headers.get("Last-Modified")
                             or metadata.get("last_modified"),
+                            "content_type": response_headers.get("Content-Type"),
                             "content_length": len(content),
                             "last_verified_at": datetime.now(timezone.utc).isoformat(),
                             "verification_status": status.value,
                             "http_status": response.status_code,
                         }
                     )
-                    return DetectionResult(status, content_hash, metadata)
+                    return DetectionResult(status, content_hash, metadata, content)
                 except requests.Timeout as exc:
                     if attempt < self.retries:
                         time.sleep(self.backoff_factor * (2**attempt))

@@ -56,6 +56,19 @@ Supported uploads include WAV, MP3, WebM, OGG, MP4/M4A, and FLAC. Configure
 `TRANSCRIPTION_MODEL_UNAVAILABLE`, `TRANSCRIPTION_TIMEOUT`, and
 `TRANSCRIPTION_PROCESSING_ERROR`.
 
+### Remote resource change detection
+
+`backend/app/storage/change_detector.py` uses conditional GETs with stored ETag and
+Last-Modified validators when available. Otherwise it hashes downloaded response bytes
+with SHA-256. Downloads are streamed and limited to 25 MiB by default; connect/read
+timeouts are 5 seconds, with two retries and exponential backoff. Only public HTTP(S)
+destinations are allowed, and every redirect destination is validated before it is
+requested. Results expose `UNCHANGED`, `CHANGED`, `UNAVAILABLE`, `FAILED`, or `UNKNOWN`
+along with verification metadata. Failed checks do not update the last successful
+verification time or overwrite a previous content hash. The online link-ingestion flow
+skips `UNCHANGED` resources, indexes only actual `CHANGED` response bytes, and reports
+unavailable/unknown resources as retryable failures.
+
 ### 6. Comprehensive Settings Panel
 - **General:** Theme options, typewriter speed tuning, replay intro splash.
 - **RAG & Retrieval:** Top-K retrieved chunks (1–10), similarity threshold (0.50–0.95), and neural reranker toggles.

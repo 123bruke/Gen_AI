@@ -4,7 +4,10 @@ Reranks hybrid search candidates using deep cross-attention transformer models.
 """
 
 from typing import List, Dict, Any, Tuple
+import logging
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 class CrossEncoderReranker:
     """Neural reranker prioritizing semantic alignment between queries and retrieved passages."""
@@ -24,8 +27,9 @@ class CrossEncoderReranker:
                     os.environ["TRANSFORMERS_OFFLINE"] = "1"
                     from sentence_transformers import CrossEncoder
                     self._model = CrossEncoder(self.model_name, local_files_only=True)
-                except Exception:
+                except Exception as exc:
                     self._model = None
+                    logger.warning("Cross-encoder model could not be loaded: %s", exc)
             else:
                 self._model = None
             self._initialized = True
@@ -45,10 +49,11 @@ class CrossEncoderReranker:
                 scores = self._model.predict(pairs)
                 for idx, score in enumerate(scores):
                     candidates[idx]["rerank_score"] = float(score)
+                    candidates[idx]["reranker_mode"] = "cross_encoder"
                 candidates.sort(key=lambda x: x.get("rerank_score", 0.0), reverse=True)
                 return candidates[:top_k]
             except Exception:
-                pass
+                logger.exception("Cross-encoder scoring failed; using lexical fallback")
 
         # Fast lexical-semantic intersection scoring fallback
         q_words = set(query.lower().split())
@@ -56,6 +61,7 @@ class CrossEncoderReranker:
             doc_words = set(c.get("text", c.get("document", "")).lower().split())
             overlap = len(q_words.intersection(doc_words)) / max(1, len(q_words))
             c["rerank_score"] = round(overlap, 4)
+            c["reranker_mode"] = "lexical_fallback"
 
         candidates.sort(key=lambda x: x.get("rerank_score", 0.0), reverse=True)
         return candidates[:top_k]
