@@ -4,6 +4,7 @@ import pytest
 
 from app.rag.bm25_index import BM25Index
 from app.rag.hybrid_retriever import HybridRetriever, RetrievalError
+from app.db.chroma_client import ChromaVectorStore
 
 
 class FakeVectorStore:
@@ -156,6 +157,49 @@ def test_chroma_upserts_and_deletes_keep_bm25_index_in_sync():
 
     store.delete("first")
     assert retriever.sparse_index.search("water") == []
+
+
+def test_local_chroma_writes_and_deletes_notify_sparse_index(tmp_path):
+    store = ChromaVectorStore(
+        persist_dir=str(tmp_path),
+        host="127.0.0.1",
+        port=1,
+        collection_name="bm25-listener-test",
+    )
+    index = BM25Index()
+    store.register_document_listener(
+        on_upsert=lambda payload: index.upsert_many(
+            [
+                {
+                    "id": document_id,
+                    "document": payload["documents"][position],
+                    "metadata": payload["metadatas"][position],
+                }
+                for position, document_id in enumerate(payload["ids"])
+            ]
+        ),
+        on_delete=index.delete,
+        on_snapshot=lambda payload: index.replace_all(
+            [
+                {
+                    "id": document_id,
+                    "document": payload["documents"][position],
+                    "metadata": payload["metadatas"][position],
+                }
+                for position, document_id in enumerate(payload["ids"])
+            ]
+        ),
+    )
+    store.upsert(
+        ids=["chroma-doc"],
+        embeddings=[[1.0, 0.0]],
+        documents=["water cycle evaporation"],
+        metadatas=[{"subject": "science"}],
+    )
+    assert index.search("evaporation")[0]["id"] == "chroma-doc"
+
+    assert store.delete(ids=["chroma-doc"]) == 1
+    assert index.search("evaporation") == []
 
 
 def test_sparse_retrieval_survives_dense_failure():

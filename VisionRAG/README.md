@@ -69,6 +69,29 @@ verification time or overwrite a previous content hash. The online link-ingestio
 skips `UNCHANGED` resources, indexes only actual `CHANGED` response bytes, and reports
 unavailable/unknown resources as retryable failures.
 
+### Hybrid retrieval and BM25 benchmark
+
+Hybrid retrieval independently searches Chroma's dense vectors and an incrementally
+maintained BM25 term index, then combines their rankings with reciprocal-rank fusion
+before reranking. The sparse index is initialized from the current collection on its
+first retrieval and receives updates and deletions made through the same
+`ChromaVectorStore` instance. Equality metadata filters are applied to both retrievers.
+The cache key includes the query, filters, BM25 generation, and fusion candidate
+settings; degraded retrieval results are not cached. Results identify the retrieval
+sources and whether reranking used the cross-encoder or lexical fallback.
+
+The BM25 index is held in process memory and rebuilt from Chroma at process startup.
+Deployments that write to Chroma outside a backend process, or run multiple backend
+workers that do not share writes, need a shared invalidation/rebuild mechanism before
+they can guarantee immediate cross-worker sparse-index consistency.
+
+Run the manually labeled six-subject microbenchmark from the project root with
+`python evaluation/benchmark_retrieval.py`. It compares sparse, dense, fused hybrid,
+and reranked retrieval using P@3, Recall@3, MRR, NDCG@3, and per-query latency. The
+benchmark uses the configured local text-embedding model and reports embedding and
+index initialization separately; its small curated judgments are diagnostic, not
+evidence of production-wide retrieval quality.
+
 ### 6. Comprehensive Settings Panel
 - **General:** Theme options, typewriter speed tuning, replay intro splash.
 - **RAG & Retrieval:** Top-K retrieved chunks (1–10), similarity threshold (0.50–0.95), and neural reranker toggles.

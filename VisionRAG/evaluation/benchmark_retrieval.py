@@ -2,7 +2,6 @@
 
 import json
 import math
-import os
 from pathlib import Path
 import sys
 import time
@@ -11,11 +10,6 @@ from typing import Any, Dict, List
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
-
-from app.rag.bm25_index import BM25Index
-from app.rag.embeddings import embedding_service
-from app.rag.hybrid_retriever import HybridRetriever
-from app.rag.reranker import CrossEncoderReranker
 
 
 CASES = [
@@ -138,6 +132,11 @@ def _percentile(values: List[float], percentile: float) -> float:
 
 
 def main() -> None:
+    from app.rag.bm25_index import BM25Index
+    from app.rag.embeddings import embedding_service
+    from app.rag.hybrid_retriever import HybridRetriever
+    from app.rag.reranker import CrossEncoderReranker
+
     document_texts = [document for _, _, document in DOCUMENTS]
     query_texts = [case["query"] for case in CASES]
     started = time.perf_counter()
@@ -164,6 +163,13 @@ def main() -> None:
         {"embed_query": lambda self, query: embeddings[len(DOCUMENTS) + query_texts.index(query)]},
     )()
     hybrid.reranker = _IdentityReranker()
+    index_started = time.perf_counter()
+    hybrid._ensure_sparse_index()
+    index_initialization_seconds = time.perf_counter() - index_started
+    production_reranker = CrossEncoderReranker()
+    reranker_started = time.perf_counter()
+    production_reranker._load_model()
+    reranker_initialization_seconds = time.perf_counter() - reranker_started
 
     methods: Dict[str, List[Dict[str, Any]]] = {
         "sparse": [],
@@ -172,6 +178,7 @@ def main() -> None:
         "reranked": [],
     }
     latencies: Dict[str, List[float]] = {name: [] for name in methods}
+    observed_reranker_modes = set()
     subject_results = []
     k = 3
     for case in CASES:
@@ -193,11 +200,12 @@ def main() -> None:
         latencies["hybrid"].append(time.perf_counter() - start)
         methods["hybrid"].append([item["id"] for item in fused])
 
-        hybrid.reranker = CrossEncoderReranker()
+        hybrid.reranker = production_reranker
         start = time.perf_counter()
         reranked = hybrid.retrieve(query, top_k=k)
         latencies["reranked"].append(time.perf_counter() - start)
         methods["reranked"].append([item["id"] for item in reranked])
+        observed_reranker_modes.update(item.get("reranker_mode", "unknown") for item in reranked)
         hybrid.reranker = _IdentityReranker()
 
         relevant = set(case["relevant"])
@@ -222,11 +230,14 @@ def main() -> None:
         },
         "embedding_model": getattr(embedding_service.encoder, "model_name", "configured encoder"),
         "embedding_preparation_seconds": round(embedding_seconds, 4),
+        "bm25_index_initialization_seconds": round(index_initialization_seconds, 4),
+        "reranker_initialization_seconds": round(reranker_initialization_seconds, 4),
+        "latency_note": "Per-query retrieval latency excludes the batched embedding preparation reported above.",
         "metrics": {},
         "per_subject": subject_results,
-        "reranker_modes": ["cross_encoder" if os.getenv("ENABLE_HEAVY_TRANSFORMERS", "").lower() in ("true", "1", "yes") else "lexical_fallback"],
+        "reranker_modes": sorted(observed_reranker_modes),
     }
-    metric_names = list(_metrics([], set(), k))
+    metric_names = list(_metrics([], {"relevant"}, k))
     for method in methods:
         report["metrics"][method] = {
             metric: round(
