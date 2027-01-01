@@ -1,4 +1,5 @@
 import hashlib
+import sqlite3
 from contextlib import contextmanager
 from unittest.mock import Mock
 
@@ -151,7 +152,18 @@ def test_resource_over_download_limit_is_unknown_not_unchanged(monkeypatch):
 def test_metadata_store_preserves_last_verified_values_after_failure(tmp_path):
     from app.db.metadata_store import MetadataReferenceStore
 
-    store = MetadataReferenceStore(str(tmp_path / "references.db"))
+    db_path = tmp_path / "references.db"
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """
+            CREATE TABLE references_metadata (
+                id TEXT PRIMARY KEY, url TEXT, title TEXT, category TEXT,
+                content_hash TEXT, local_path TEXT, source_type TEXT,
+                last_checked TIMESTAMP, created_at TIMESTAMP
+            )
+            """
+        )
+    store = MetadataReferenceStore(str(db_path))
     url = "https://example.org/metadata-test"
     store.record_verification(
         "resource-1",
@@ -444,14 +456,23 @@ def test_link_ingestion_indexes_actual_changed_response(monkeypatch):
             body,
         ),
     )
+    module.meta_store.get_reference_by_url.return_value = {
+        "source_type": "ethiopia_corpus",
+        "content_hash": "hash-of-curated-local-text",
+    }
 
     result = module.LinkBookReaderAgent().read_and_ingest_link(
         "https://example.org/course"
     )
 
     assert result["success"] is True
+    assert result["status"] == "changed"
     assert result["title"] == "Actual lesson"
     assert result["wordCount"] > 0
+    module.change_detector.check_url_change.assert_called_once_with(
+        "https://example.org/course",
+        previous_metadata=None,
+    )
     assert module.embedding_service.embed_query.call_count > 0
     assert module.chroma_store.upsert.call_count == 1
     assert session.progress.status == "completed"
