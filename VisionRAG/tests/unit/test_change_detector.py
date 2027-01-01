@@ -364,7 +364,9 @@ def setup_link_reader(monkeypatch, verification):
         "check_url_change",
         Mock(return_value=verification),
     )
-    monkeypatch.setattr(module.embedding_service, "embed_query", Mock(return_value=[0.1]))
+    monkeypatch.setattr(
+        module.embedding_service, "embed_query", Mock(return_value=[0.1])
+    )
     monkeypatch.setattr(module.chroma_store, "upsert", Mock())
     return module, session
 
