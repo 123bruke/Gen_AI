@@ -132,7 +132,10 @@ def test_resource_over_download_limit_is_unknown_not_unchanged(monkeypatch):
 
     result = detector.check_url_change(
         "https://example.org/doc",
-        previous_metadata={"content_hash": "saved-hash", "last_verified_at": "saved-time"},
+        previous_metadata={
+            "content_hash": "saved-hash",
+            "last_verified_at": "saved-time",
+        },
     )
 
     assert result.status is VerificationStatus.UNKNOWN
