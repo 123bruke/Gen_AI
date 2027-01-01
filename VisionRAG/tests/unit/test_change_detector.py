@@ -2,7 +2,6 @@ import hashlib
 
 import pytest
 import requests
-
 from app.storage.change_detector import (
     ChangeDetector,
     VerificationStatus,
