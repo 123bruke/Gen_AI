@@ -20,7 +20,7 @@ import os
 import re
 
 from app.agents.tools import tools_registry
-from app.rag.hybrid_retriever import hybrid_retriever
+from app.rag.hybrid_retriever import RetrievalError, hybrid_retriever
 from app.agents.specialized.book_searcher_agent import book_searcher_agent
 from app.agents.specialized.youtube_agent import youtube_searcher_agent, youtube_transcriber_agent
 from app.agents.specialized.search_engine_agent import search_engine_agent
@@ -461,8 +461,10 @@ class AgenticOrchestrator:
         try:
             retrieved_docs = hybrid_retriever.retrieve(query, top_k=3)
             executed_tools.append("chromadb_hybrid_retriever")
-        except Exception:
-            pass
+        except RetrievalError as exc:
+            app_logger.warning(
+                f"Hybrid retrieval unavailable; continuing without indexed context: {exc}"
+            )
 
         # 5. Synthesize Intelligent Conversational Response via Gemini API or VitionAI Reasoning Engine
         context_data = {
