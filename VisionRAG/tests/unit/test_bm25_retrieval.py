@@ -8,7 +8,9 @@ from app.db.chroma_client import ChromaVectorStore
 
 
 class FakeVectorStore:
-    def __init__(self, records: List[Dict[str, Any]], dense_ids: Optional[List[str]] = None):
+    def __init__(
+        self, records: List[Dict[str, Any]], dense_ids: Optional[List[str]] = None
+    ):
         self.records = {record["id"]: record for record in records}
         self.dense_ids = dense_ids if dense_ids is not None else list(self.records)
         self.listeners = []
@@ -153,7 +155,9 @@ def test_chroma_upserts_and_deletes_keep_bm25_index_in_sync():
     retriever._ensure_sparse_index()
 
     store.upsert(_record("second", "photosynthesis chlorophyll"))
-    assert [item["id"] for item in retriever.sparse_index.search("photosynthesis")] == ["second"]
+    assert [item["id"] for item in retriever.sparse_index.search("photosynthesis")] == [
+        "second"
+    ]
 
     store.delete("first")
     assert retriever.sparse_index.search("water") == []
@@ -241,9 +245,15 @@ def test_retrieval_raises_when_both_retrievers_fail():
 
 def test_cache_key_includes_filters_and_index_generation():
     first = HybridRetriever._cache_key("Query", 3, {"subject": "biology"}, 4, 60, 12)
-    other_filter = HybridRetriever._cache_key("Query", 3, {"subject": "history"}, 4, 60, 12)
-    other_generation = HybridRetriever._cache_key("Query", 3, {"subject": "biology"}, 5, 60, 12)
-    other_fusion = HybridRetriever._cache_key("Query", 3, {"subject": "biology"}, 4, 50, 12)
+    other_filter = HybridRetriever._cache_key(
+        "Query", 3, {"subject": "history"}, 4, 60, 12
+    )
+    other_generation = HybridRetriever._cache_key(
+        "Query", 3, {"subject": "biology"}, 5, 60, 12
+    )
+    other_fusion = HybridRetriever._cache_key(
+        "Query", 3, {"subject": "biology"}, 4, 50, 12
+    )
 
     assert first != other_filter
     assert first != other_generation

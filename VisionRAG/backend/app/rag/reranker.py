@@ -3,11 +3,11 @@ Neural Cross-Encoder Reranker for VisionRAG
 Reranks hybrid search candidates using deep cross-attention transformer models.
 """
 
-from typing import List, Dict, Any, Tuple
 import logging
-import numpy as np
+from typing import Any, Dict, List
 
 logger = logging.getLogger(__name__)
+
 
 class CrossEncoderReranker:
     """Neural reranker prioritizing semantic alignment between queries and retrieved passages."""

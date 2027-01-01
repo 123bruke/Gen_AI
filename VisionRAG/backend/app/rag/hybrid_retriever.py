@@ -122,7 +122,9 @@ class HybridRetriever:
                     "id": document_id,
                     "document": documents[index] if index < len(documents) else "",
                     "metadata": metadatas[index] if index < len(metadatas) else {},
-                    "dense_distance": distances[index] if index < len(distances) else None,
+                    "dense_distance": distances[index]
+                    if index < len(distances)
+                    else None,
                 }
             )
         return candidates
@@ -196,7 +198,9 @@ class HybridRetriever:
                 logger.exception("BM25 retrieval failed")
 
         if dense_error is not None and sparse_error is not None:
-            raise RetrievalError("Dense and BM25 retrieval both failed") from dense_error
+            raise RetrievalError(
+                "Dense and BM25 retrieval both failed"
+            ) from dense_error
 
         candidate_map: Dict[str, Dict[str, Any]] = {}
         rankings = (
@@ -229,9 +233,9 @@ class HybridRetriever:
 
         if not candidate_map:
             if dense_error is not None or sparse_error is not None:
-                raise RetrievalError("Retrieval failed and produced no candidates") from (
-                    dense_error or sparse_error
-                )
+                raise RetrievalError(
+                    "Retrieval failed and produced no candidates"
+                ) from (dense_error or sparse_error)
             return []
 
         degraded_retrievers = []
@@ -245,9 +249,11 @@ class HybridRetriever:
             item["retrieval_methods"] = list(dict.fromkeys(item["retrieval_methods"]))
             item["rrf_score"] = rrf_scores[document_id]
             item["retrieval_mode"] = (
-                "degraded" if degraded_retrievers else
-                "hybrid" if len(item["retrieval_methods"]) > 1 else
-                f"{item['retrieval_methods'][0]}_only"
+                "degraded"
+                if degraded_retrievers
+                else "hybrid"
+                if len(item["retrieval_methods"]) > 1
+                else f"{item['retrieval_methods'][0]}_only"
             )
             item["degraded_retrievers"] = list(degraded_retrievers)
             fused.append(item)

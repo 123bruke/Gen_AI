@@ -77,7 +77,9 @@ class BM25Index:
         if not isinstance(metadata, dict):
             raise ValueError("indexed document metadata must be a dictionary")
         frequencies = Counter(tokenize(text))
-        return document_id, _IndexedDocument(text, dict(metadata), frequencies, sum(frequencies.values()))
+        return document_id, _IndexedDocument(
+            text, dict(metadata), frequencies, sum(frequencies.values())
+        )
 
     def _remove_locked(self, document_id: str) -> bool:
         old = self._documents.pop(document_id, None)
@@ -129,7 +131,9 @@ class BM25Index:
         return removed
 
     @staticmethod
-    def _matches_filter(metadata: dict[str, Any], where_filter: dict[str, Any] | None) -> bool:
+    def _matches_filter(
+        metadata: dict[str, Any], where_filter: dict[str, Any] | None
+    ) -> bool:
         if not where_filter:
             return True
         for key, expected in where_filter.items():
@@ -178,9 +182,11 @@ class BM25Index:
                     length_normalization = self.k1 * (
                         1.0 - self.b + self.b * document.length / average_length
                     )
-                    scores[document_id] += inverse_document_frequency * (
-                        term_frequency * (self.k1 + 1.0)
-                    ) / (term_frequency + length_normalization)
+                    scores[document_id] += (
+                        inverse_document_frequency
+                        * (term_frequency * (self.k1 + 1.0))
+                        / (term_frequency + length_normalization)
+                    )
 
             ranked = sorted(scores.items(), key=lambda item: (-item[1], item[0]))
             return [

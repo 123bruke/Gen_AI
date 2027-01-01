@@ -46,18 +46,66 @@ CASES = [
 ]
 
 DOCUMENTS = [
-    ("math-discriminant", "Mathematics", "The quadratic formula uses the discriminant b squared minus four ac to determine the number and nature of roots."),
-    ("math-roots", "Mathematics", "A quadratic equation can be solved by factoring, completing the square, or applying the quadratic formula to find its roots."),
-    ("physics-newton", "Physics", "Newton's second law states that the net force on an object equals its mass multiplied by its acceleration."),
-    ("physics-force", "Physics", "Acceleration increases with applied force and decreases as the mass of an object increases."),
-    ("chemistry-covalent", "Chemistry", "A covalent chemical bond forms when atoms share one or more pairs of valence electrons."),
-    ("chemistry-electrons", "Chemistry", "Shared electron pairs hold bonded atoms together in molecules such as water and methane."),
-    ("biology-mitochondria", "Biology", "Mitochondria convert energy from nutrients into ATP through aerobic cellular respiration."),
-    ("biology-respiration", "Biology", "Cellular respiration breaks down glucose and transfers usable energy to ATP, primarily in mitochondria."),
-    ("geography-monsoon", "Geography", "Seasonal monsoon wind patterns transport moist air and shape rainfall across the Ethiopian highlands."),
-    ("geography-rainfall", "Geography", "The Ethiopian highlands receive seasonal precipitation influenced by shifting winds and regional topography."),
-    ("history-adwa", "History", "At the Battle of Adwa in 1896, Ethiopian forces defeated the invading Italian army."),
-    ("history-victory", "History", "Ethiopia's victory at Adwa preserved its sovereignty through coordinated leadership and military resistance."),
+    (
+        "math-discriminant",
+        "Mathematics",
+        "The quadratic formula uses the discriminant b squared minus four ac to determine the number and nature of roots.",
+    ),
+    (
+        "math-roots",
+        "Mathematics",
+        "A quadratic equation can be solved by factoring, completing the square, or applying the quadratic formula to find its roots.",
+    ),
+    (
+        "physics-newton",
+        "Physics",
+        "Newton's second law states that the net force on an object equals its mass multiplied by its acceleration.",
+    ),
+    (
+        "physics-force",
+        "Physics",
+        "Acceleration increases with applied force and decreases as the mass of an object increases.",
+    ),
+    (
+        "chemistry-covalent",
+        "Chemistry",
+        "A covalent chemical bond forms when atoms share one or more pairs of valence electrons.",
+    ),
+    (
+        "chemistry-electrons",
+        "Chemistry",
+        "Shared electron pairs hold bonded atoms together in molecules such as water and methane.",
+    ),
+    (
+        "biology-mitochondria",
+        "Biology",
+        "Mitochondria convert energy from nutrients into ATP through aerobic cellular respiration.",
+    ),
+    (
+        "biology-respiration",
+        "Biology",
+        "Cellular respiration breaks down glucose and transfers usable energy to ATP, primarily in mitochondria.",
+    ),
+    (
+        "geography-monsoon",
+        "Geography",
+        "Seasonal monsoon wind patterns transport moist air and shape rainfall across the Ethiopian highlands.",
+    ),
+    (
+        "geography-rainfall",
+        "Geography",
+        "The Ethiopian highlands receive seasonal precipitation influenced by shifting winds and regional topography.",
+    ),
+    (
+        "history-adwa",
+        "History",
+        "At the Battle of Adwa in 1896, Ethiopian forces defeated the invading Italian army.",
+    ),
+    (
+        "history-victory",
+        "History",
+        "Ethiopia's victory at Adwa preserved its sovereignty through coordinated leadership and military resistance.",
+    ),
 ]
 
 
@@ -80,7 +128,9 @@ class _DenseFixture:
         ranked = []
         for record in self.records.values():
             metadata = record["metadata"]
-            if where_filter and any(metadata.get(key) != value for key, value in where_filter.items()):
+            if where_filter and any(
+                metadata.get(key) != value for key, value in where_filter.items()
+            ):
                 continue
             vector = np.asarray(record["embedding"], dtype=np.float32)
             denom = float(np.linalg.norm(query) * np.linalg.norm(vector))
@@ -160,7 +210,11 @@ def main() -> None:
     hybrid.embedder = type(
         "MappedEmbedder",
         (),
-        {"embed_query": lambda self, query: embeddings[len(DOCUMENTS) + query_texts.index(query)]},
+        {
+            "embed_query": lambda self, query: embeddings[
+                len(DOCUMENTS) + query_texts.index(query)
+            ]
+        },
     )()
     hybrid.reranker = _IdentityReranker()
     index_started = time.perf_counter()
@@ -205,7 +259,9 @@ def main() -> None:
         reranked = hybrid.retrieve(query, top_k=k)
         latencies["reranked"].append(time.perf_counter() - start)
         methods["reranked"].append([item["id"] for item in reranked])
-        observed_reranker_modes.update(item.get("reranker_mode", "unknown") for item in reranked)
+        observed_reranker_modes.update(
+            item.get("reranker_mode", "unknown") for item in reranked
+        )
         hybrid.reranker = _IdentityReranker()
 
         relevant = set(case["relevant"])
@@ -228,7 +284,9 @@ def main() -> None:
             "k": k,
             "relevance_labels": "Exact-match judgments curated in this script; not a representative production corpus.",
         },
-        "embedding_model": getattr(embedding_service.encoder, "model_name", "configured encoder"),
+        "embedding_model": getattr(
+            embedding_service.encoder, "model_name", "configured encoder"
+        ),
         "embedding_preparation_seconds": round(embedding_seconds, 4),
         "bm25_index_initialization_seconds": round(index_initialization_seconds, 4),
         "reranker_initialization_seconds": round(reranker_initialization_seconds, 4),
@@ -241,7 +299,10 @@ def main() -> None:
     for method in methods:
         report["metrics"][method] = {
             metric: round(
-                sum(_metrics(ranking, set(case["relevant"]), k)[metric] for ranking, case in zip(methods[method], CASES))
+                sum(
+                    _metrics(ranking, set(case["relevant"]), k)[metric]
+                    for ranking, case in zip(methods[method], CASES)
+                )
                 / len(CASES),
                 4,
             )
