@@ -6,13 +6,6 @@ from app.rag.bm25_index import BM25Index
 from app.rag.hybrid_retriever import HybridRetriever, RetrievalError
 
 
-@pytest.fixture(autouse=True)
-def isolate_cache(monkeypatch):
-    import app.rag.hybrid_retriever as hybrid_module
-
-    monkeypatch.setattr(hybrid_module, "cache_manager", FakeCache())
-
-
 class FakeVectorStore:
     def __init__(self, records: List[Dict[str, Any]], dense_ids: Optional[List[str]] = None):
         self.records = {record["id"]: record for record in records}
@@ -94,7 +87,7 @@ def _record(document_id: str, document: str, category: str = "science"):
 
 
 def _retriever(store: FakeVectorStore, sparse_index=None) -> HybridRetriever:
-    retriever = HybridRetriever(sparse_index=sparse_index)
+    retriever = HybridRetriever(sparse_index=sparse_index, cache=FakeCache())
     retriever.chroma = store
     retriever.embedder = FakeEmbedder()
     retriever.reranker = FakeReranker()

@@ -29,6 +29,7 @@ class HybridRetriever:
         candidate_multiplier: int = 4,
         max_candidates: int = 100,
         sparse_index: Optional[BM25Index] = None,
+        cache: Any = None,
     ):
         if rrf_k <= 0:
             raise ValueError("rrf_k must be positive")
@@ -41,6 +42,7 @@ class HybridRetriever:
         self.embedder = embedding_service
         self.reranker = reranker
         self.sparse_index = sparse_index or BM25Index()
+        self.cache = cache if cache is not None else cache_manager
         self._sparse_index_ready = False
         self._index_lock = threading.Lock()
 
@@ -160,7 +162,7 @@ class HybridRetriever:
         )
         if sparse_initialization_error is None:
             try:
-                cached = cache_manager.get(cache_key)
+                cached = self.cache.get(cache_key)
                 if cached is not None:
                     return cached
             except Exception:
@@ -269,7 +271,7 @@ class HybridRetriever:
 
         if dense_error is None and sparse_error is None:
             try:
-                cache_manager.set(cache_key, reranked, ttl_seconds=1800)
+                self.cache.set(cache_key, reranked, ttl_seconds=1800)
             except Exception:
                 logger.exception("Hybrid retrieval cache write failed")
         return reranked
