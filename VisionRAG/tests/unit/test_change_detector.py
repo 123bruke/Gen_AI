@@ -9,7 +9,13 @@ from app.storage.change_detector import (
 
 
 class FakeResponse:
-    def __init__(self, status_code=200, content=b"resource", headers=None, url="https://example.org/doc"):
+    def __init__(
+        self,
+        status_code=200,
+        content=b"resource",
+        headers=None,
+        url="https://example.org/doc",
+    ):
         self.status_code = status_code
         self.headers = headers or {}
         self.url = url
@@ -67,10 +73,16 @@ def test_actual_content_hash_detects_unchanged_and_changed_content(monkeypatch):
     body = b"same bytes"
     digest = hashlib.sha256(body).hexdigest()
     detector, _ = run_with_session(monkeypatch, [FakeResponse(content=body)])
-    assert detector.check_url_change("https://example.org/doc", digest).status is VerificationStatus.UNCHANGED
+    assert (
+        detector.check_url_change("https://example.org/doc", digest).status
+        is VerificationStatus.UNCHANGED
+    )
 
     detector, _ = run_with_session(monkeypatch, [FakeResponse(content=b"different")])
-    assert detector.check_url_change("https://example.org/doc", digest).status is VerificationStatus.CHANGED
+    assert (
+        detector.check_url_change("https://example.org/doc", digest).status
+        is VerificationStatus.CHANGED
+    )
 
 
 @pytest.mark.parametrize(
@@ -80,12 +92,16 @@ def test_actual_content_hash_detects_unchanged_and_changed_content(monkeypatch):
         ({"known_last_modified": "Wed, 21 Oct 2015 07:28:00 GMT"}, "If-Modified-Since"),
     ],
 )
-def test_conditional_validator_304_is_unchanged(monkeypatch, validator_args, expected_header):
+def test_conditional_validator_304_is_unchanged(
+    monkeypatch, validator_args, expected_header
+):
     detector, session = run_with_session(
         monkeypatch, [FakeResponse(status_code=304, headers={})]
     )
 
-    result = detector.check_url_change("https://example.org/doc", "saved-hash", **validator_args)
+    result = detector.check_url_change(
+        "https://example.org/doc", "saved-hash", **validator_args
+    )
 
     assert result.status is VerificationStatus.UNCHANGED
     assert result.content_hash == "saved-hash"
@@ -136,23 +152,28 @@ def test_not_found_resource_is_unavailable(monkeypatch):
 
 
 def test_timeout_retries_then_reports_unavailable(monkeypatch):
-    session = FakeSession([requests.Timeout(), requests.Timeout()])
+    session = FakeSession([requests.Timeout(), requests.Timeout(), requests.Timeout()])
     monkeypatch.setattr(requests, "Session", lambda: session)
-    detector = ChangeDetector(retries=1, backoff_factor=0)
+    delays = []
+    monkeypatch.setattr("app.storage.change_detector.time.sleep", delays.append)
+    detector = ChangeDetector(retries=2, backoff_factor=0.25)
     monkeypatch.setattr(detector, "_validate_url", lambda url: None)
 
     result = detector.check_url_change("https://example.org/doc")
 
     assert result.status is VerificationStatus.UNAVAILABLE
     assert result.metadata["error_code"] == "REQUEST_TIMEOUT"
-    assert len(session.calls) == 2
+    assert len(session.calls) == 3
+    assert delays == [0.25, 0.5]
 
 
 def test_server_error_retries_before_unavailable(monkeypatch):
-    session = FakeSession([
-        FakeResponse(status_code=503),
-        FakeResponse(status_code=503),
-    ])
+    session = FakeSession(
+        [
+            FakeResponse(status_code=503),
+            FakeResponse(status_code=503),
+        ]
+    )
     monkeypatch.setattr(requests, "Session", lambda: session)
     detector = ChangeDetector(retries=1, backoff_factor=0)
     monkeypatch.setattr(detector, "_validate_url", lambda url: None)
