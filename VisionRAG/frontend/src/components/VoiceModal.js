@@ -197,7 +197,12 @@ export class VoiceModal {
     try {
       const settings = store.getState().settings;
       const resp = await api.searchByAudio(audioBlob, settings.geminiApiKey);
-      const transcribedText = resp.transcribed_text || 'Audio query';
+      const transcribedText = resp.transcribed_text ||
+        resp.query ||
+        (resp.transcription && resp.transcription.text);
+      if (!transcribedText) {
+        throw new Error('The transcription result did not contain recognized text.');
+      }
 
       if (transcriptEl) {
         transcriptEl.innerText = `“${transcribedText}”`;
@@ -222,7 +227,11 @@ export class VoiceModal {
       this.speakResponse(resp.result ? resp.result.text : (resp.text || ''));
     } catch (err) {
       console.error('Audio blob processing error:', err);
-      this.updateOrbState('Error processing audio');
+      const transcriptEl = this.container.querySelector('#voice-live-transcript');
+      if (transcriptEl) {
+        transcriptEl.innerText = `Audio transcription failed: ${err.message}`;
+      }
+      this.updateOrbState('Transcription failed');
     }
   }
 

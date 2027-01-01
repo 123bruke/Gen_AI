@@ -12,8 +12,7 @@ import base64
 import logging
 import os
 import secrets
-from typing imp
-ort List, Optional
+from typing import List, Optional
 from pydantic_settings import BaseSettings
 from dotenv import load_dotenv
 
@@ -171,6 +170,12 @@ class Settings(BaseSettings):
 
     # Gemini API Key (optional; never required at startup)
     GEMINI_API_KEY: Optional[str] = os.getenv("GEMINI_API_KEY", "")
+    TRANSCRIPTION_PROVIDERS: str = os.getenv("TRANSCRIPTION_PROVIDERS", "gemini,whisper").strip().lower()
+    WHISPER_MODEL: str = os.getenv("WHISPER_MODEL", "openai/whisper-tiny").strip()
+    ENABLE_HEAVY_TRANSFORMERS: bool = _env_bool("ENABLE_HEAVY_TRANSFORMERS", default=False)
+    AUDIO_MAX_BYTES: int = int(os.getenv("AUDIO_MAX_BYTES", str(25 * 1024 * 1024)))
+    AUDIO_MAX_DURATION_SECONDS: float = float(os.getenv("AUDIO_MAX_DURATION_SECONDS", "300"))
+    TRANSCRIPTION_TIMEOUT_SECONDS: float = float(os.getenv("TRANSCRIPTION_TIMEOUT_SECONDS", "30"))
 
     # Redis cache (optional shared cache; an in-memory fallback is used when down)
     REDIS_HOST: str = os.getenv("REDIS_HOST", "localhost")

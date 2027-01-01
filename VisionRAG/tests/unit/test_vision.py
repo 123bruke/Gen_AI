@@ -4,9 +4,28 @@ Unit Tests for Computer Vision, YOLOv8 Object Detection, and Audio Processing
 
 import numpy as np
 import pytest
+import io
+import wave
+from unittest.mock import patch
 from app.vision.yolo_detector import detector
 from app.vision.image_encoder import encoder
-from app.vision.audio_transcriber import audio_service
+from app.vision.audio_transcriber import (
+    audio_service,
+    AudioTranscriber,
+    EmptyAudioError,
+    TranscriptionProcessingError,
+    TranscriptionModelUnavailableError,
+)
+
+
+def make_wav_bytes(sample_value=1000, frames=1600):
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(16000)
+        wav.writeframes(sample_value.to_bytes(2, "little", signed=True) * frames)
+    return buffer.getvalue()
 
 def test_yolo_detection_on_synthetic_frame():
     # Create 300x300 RGB synthetic test frame
@@ -45,12 +64,37 @@ def test_multimodal_encoder_text_and_image():
     assert pytest.approx(np.linalg.norm(img_vec), rel=1e-3) == 1.0
 
 def test_audio_transcriber_and_tts():
-    # Test speech transcription
-    res = audio_service.transcribe(b"synthetic_audio_bytes")
-    assert "text" in res
-    assert len(res["text"]) > 0
+    service = AudioTranscriber()
+    service.providers = ["gemini"]
+    with patch("app.llm.gemini_client.gemini_client.transcribe_audio", return_value="What is Newton's second law?"):
+        res = service.transcribe(make_wav_bytes(), mime_type="audio/wav")
+    assert res["text"] == "What is Newton's second law?"
+    assert res["source"] == "gemini_multimodal"
 
     # Test speech synthesis
     tts_res = audio_service.synthesize_speech("Hello from VisionRAG")
     assert tts_res.get("status") == "synthesized"
     assert "format" in tts_res
+
+
+def test_audio_transcriber_rejects_silent_audio():
+    service = AudioTranscriber()
+    service.providers = ["gemini"]
+    with pytest.raises(EmptyAudioError):
+        service.transcribe(make_wav_bytes(sample_value=0), mime_type="audio/wav")
+
+
+def test_audio_transcriber_rejects_invalid_model_output():
+    service = AudioTranscriber()
+    service.providers = ["gemini"]
+    with patch("app.llm.gemini_client.gemini_client.transcribe_audio", return_value="   "):
+        with pytest.raises(TranscriptionProcessingError):
+            service.transcribe(make_wav_bytes(), mime_type="audio/wav")
+
+
+def test_audio_transcriber_reports_model_unavailable():
+    service = AudioTranscriber()
+    service.providers = ["gemini"]
+    with patch("app.llm.gemini_client.gemini_client.transcribe_audio", return_value=None):
+        with pytest.raises(TranscriptionModelUnavailableError):
+            service.transcribe(make_wav_bytes(), mime_type="audio/wav")

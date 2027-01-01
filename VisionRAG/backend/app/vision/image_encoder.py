@@ -263,7 +263,12 @@ class EducationalImageEncoder:
             key = os.path.basename(image_input)
 
         if key and key in self._cache:
-            return self._cache[key]
+            cached = np.asarray(self._cache[key], dtype=np.float32)
+            try:
+                self._validate_embedding(cached)
+                return cached
+            except EmbeddingDimensionError:
+                self._cache.pop(key, None)
 
         # Convert input to PIL Image
         pil_img = None
@@ -316,45 +321,46 @@ class EducationalImageEncoder:
     def encode_text(self, text: Union[str, List[str]]) -> np.ndarray:
         """
         Encodes a text string or list of text strings into normalized 512-dimensional vector(s).
-        Uses Hugging Face CLIP text transformer or deterministic fallback.
+        Uses Hugging Face CLIP text transformer. Raises if the model is unavailable.
         """
         self._init_clip()
+        if not self.is_available:
+            raise EmbeddingModelUnavailableError(
+                f"CLIP embedding model '{self.model_name}' is unavailable: {self._init_error or 'model not loaded'}"
+            )
         is_single = isinstance(text, str)
-        text_list = [text] if is_single else text
+        text_list = [text] if is_single else list(text)
 
-        if self._clip_model is not None and self._clip_processor is not None:
-            try:
-                import torch
-                inputs = self._clip_processor(text=text_list, return_tensors="pt", padding=True, truncation=True)
-                with torch.no_grad():
-                    out = self._clip_model.get_text_features(**inputs)
-                    if hasattr(out, "text_embeds") and out.text_embeds is not None:
-                        tensor = out.text_embeds
-                    elif hasattr(out, "pooler_output") and out.pooler_output is not None:
-                        tensor = out.pooler_output
-                    elif hasattr(out, "last_hidden_state"):
-                        tensor = out.last_hidden_state[:, 0, :]
-                    elif isinstance(out, (tuple, list)):
-                        tensor = out[0]
-                    else:
-                        tensor = out
-                    feats = tensor.cpu().numpy()
-                norms = np.linalg.norm(feats, axis=-1, keepdims=True)
-                norms[norms == 0] = 1.0
-                norm_vecs = feats / norms
-                return norm_vecs[0] if is_single else norm_vecs
-            except Exception as e:
-                app_logger.warning(f"CLIP text encoding note: {e}")
-
-        # Deterministic text vector fallback
-        vectors = []
-        for t in text_list:
-            np.random.seed(abs(hash(t)) % (2**32))
-            vec = np.random.randn(self.dimension).astype(np.float32)
-            norm = np.linalg.norm(vec)
-            vectors.append(vec / (norm if norm > 0 else 1.0))
-        res = np.array(vectors)
-        return res[0] if is_single else res
+        try:
+            import torch
+            inputs = self._clip_processor(text=text_list, return_tensors="pt", padding=True, truncation=True)
+            with torch.no_grad():
+                out = self._clip_model.get_text_features(**inputs)
+                if hasattr(out, "text_embeds") and out.text_embeds is not None:
+                    tensor = out.text_embeds
+                elif hasattr(out, "pooler_output") and out.pooler_output is not None:
+                    tensor = out.pooler_output
+                elif hasattr(out, "last_hidden_state"):
+                    tensor = out.last_hidden_state[:, 0, :]
+                elif isinstance(out, (tuple, list)):
+                    tensor = out[0]
+                else:
+                    tensor = out
+                feats = tensor.cpu().numpy()
+            feats = np.asarray(feats, dtype=np.float32)
+            if feats.ndim == 1:
+                feats = feats.reshape(1, -1)
+            for row in feats:
+                self._validate_embedding(row)
+            norms = np.linalg.norm(feats, axis=-1, keepdims=True)
+            norms[norms == 0] = 1.0
+            norm_vecs = (feats / norms).astype(np.float32)
+            return norm_vecs[0] if is_single else norm_vecs
+        except EmbeddingModelError:
+            raise
+        except Exception as e:
+            app_logger.error(f"CLIP text encoding failed: {e}")
+            raise EmbeddingModelError(f"CLIP text encoding failed: {e}") from e
 
 
     def encode_and_audit(
@@ -367,11 +373,28 @@ class EducationalImageEncoder:
         Encodes the image, classifies its educational archetype, and audits the result to visible DB.
         """
         style_info = self.classify_educational_style(image_input, hints=filename)
-        vec = self.encode_image(image_input, cache_key=filename)
+        try:
+            vec = self.encode_image(image_input, cache_key=filename)
+        except EmbeddingModelError as e:
+            app_logger.error(f"Educational image encoding degraded for '{filename}': {e}")
+            return {
+                "filename": filename,
+                "status": "degraded",
+                "error": str(e),
+                "dimension": 0,
+                "embedding": None,
+                "style_classification": style_info,
+                "embedding_norm": 0.0,
+                "cached": False,
+                "timestamp": datetime.datetime.utcnow().isoformat(),
+            }
 
         result = {
             "filename": filename,
+            "status": "success",
+            "embedding_model": self.model_name,
             "dimension": len(vec),
+            "embedding": vec.tolist(),
             "style_classification": style_info,
             "embedding_norm": float(np.linalg.norm(vec)),
             "cached": filename in self._cache,
