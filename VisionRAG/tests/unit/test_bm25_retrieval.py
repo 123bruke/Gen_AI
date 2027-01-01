@@ -203,9 +203,11 @@ def test_retrieval_raises_when_both_retrievers_fail():
 
 
 def test_cache_key_includes_filters_and_index_generation():
-    first = HybridRetriever._cache_key("Query", 3, {"subject": "biology"}, 4)
-    other_filter = HybridRetriever._cache_key("Query", 3, {"subject": "history"}, 4)
-    other_generation = HybridRetriever._cache_key("Query", 3, {"subject": "biology"}, 5)
+    first = HybridRetriever._cache_key("Query", 3, {"subject": "biology"}, 4, 60, 12)
+    other_filter = HybridRetriever._cache_key("Query", 3, {"subject": "history"}, 4, 60, 12)
+    other_generation = HybridRetriever._cache_key("Query", 3, {"subject": "biology"}, 5, 60, 12)
+    other_fusion = HybridRetriever._cache_key("Query", 3, {"subject": "biology"}, 4, 50, 12)
 
     assert first != other_filter
     assert first != other_generation
+    assert first != other_fusion

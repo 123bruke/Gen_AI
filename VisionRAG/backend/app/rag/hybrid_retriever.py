@@ -51,11 +51,11 @@ class HybridRetriever:
             if self._sparse_index_ready:
                 return
 
-            def index_upserts(payload: Dict[str, Any]) -> None:
+            def records_from_payload(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
                 ids = payload.get("ids", [])
                 documents = payload.get("documents", [])
                 metadatas = payload.get("metadatas", [])
-                records = [
+                return [
                     {
                         "id": document_id,
                         "document": documents[index] if index < len(documents) else "",
@@ -63,21 +63,13 @@ class HybridRetriever:
                     }
                     for index, document_id in enumerate(ids)
                 ]
+
+            def index_upserts(payload: Dict[str, Any]) -> None:
+                records = records_from_payload(payload)
                 self.sparse_index.upsert_many(records)
 
             def replace_snapshot(payload: Dict[str, Any]) -> None:
-                ids = payload.get("ids", [])
-                documents = payload.get("documents", [])
-                metadatas = payload.get("metadatas", [])
-                records = [
-                    {
-                        "id": document_id,
-                        "document": documents[index] if index < len(documents) else "",
-                        "metadata": metadatas[index] if index < len(metadatas) else {},
-                    }
-                    for index, document_id in enumerate(ids)
-                ]
-                self.sparse_index.replace_all(records)
+                self.sparse_index.replace_all(records_from_payload(payload))
 
             self.chroma.register_document_listener(
                 on_upsert=index_upserts,
@@ -92,6 +84,8 @@ class HybridRetriever:
         top_k: int,
         where_filter: Optional[Dict[str, Any]],
         index_generation: int,
+        rrf_k: int,
+        candidate_limit: int,
     ) -> str:
         normalized_query = unicodedata.normalize("NFKC", query).casefold()
         key_data = json.dumps(
@@ -100,6 +94,8 @@ class HybridRetriever:
                 "top_k": top_k,
                 "where_filter": where_filter or {},
                 "index_generation": index_generation,
+                "rrf_k": rrf_k,
+                "candidate_limit": candidate_limit,
             },
             sort_keys=True,
             separators=(",", ":"),
@@ -150,7 +146,18 @@ class HybridRetriever:
         else:
             sparse_initialization_error = None
 
-        cache_key = self._cache_key(query, top_k, where_filter, generation)
+        candidate_limit = min(
+            max(top_k * self.candidate_multiplier, top_k),
+            self.max_candidates,
+        )
+        cache_key = self._cache_key(
+            query,
+            top_k,
+            where_filter,
+            generation,
+            self.rrf_k,
+            candidate_limit,
+        )
         if sparse_initialization_error is None:
             try:
                 cached = cache_manager.get(cache_key)
@@ -158,11 +165,6 @@ class HybridRetriever:
                     return cached
             except Exception:
                 logger.exception("Hybrid retrieval cache lookup failed")
-
-        candidate_limit = min(
-            max(top_k * self.candidate_multiplier, top_k),
-            self.max_candidates,
-        )
         dense_error: Optional[Exception] = None
         sparse_error = sparse_initialization_error
         dense_candidates: List[Dict[str, Any]] = []
