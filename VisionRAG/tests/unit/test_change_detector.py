@@ -123,6 +123,24 @@ def test_resource_without_validators_is_verified_by_download(monkeypatch):
     assert "If-Modified-Since" not in session.calls[0][1]["headers"]
 
 
+def test_resource_over_download_limit_is_unknown_not_unchanged(monkeypatch):
+    detector, _ = run_with_session(
+        monkeypatch,
+        [FakeResponse(content=b"too large")],
+        max_content_bytes=4,
+    )
+
+    result = detector.check_url_change(
+        "https://example.org/doc",
+        previous_metadata={"content_hash": "saved-hash", "last_verified_at": "saved-time"},
+    )
+
+    assert result.status is VerificationStatus.UNKNOWN
+    assert result.has_changed is None
+    assert result.content_hash == "saved-hash"
+    assert result.metadata["last_verified_at"] == "saved-time"
+
+
 def test_http_error_is_unavailable_and_preserves_verified_metadata(monkeypatch):
     saved = {
         "content_hash": "previous-hash",
