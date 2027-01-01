@@ -1,4 +1,6 @@
 import hashlib
+from contextlib import contextmanager
+from unittest.mock import Mock
 
 import pytest
 import requests
@@ -319,3 +321,135 @@ def test_redirect_to_private_destination_is_rejected(monkeypatch):
     assert result.metadata["error_code"] == "UNSAFE_DESTINATION"
     assert len(session.calls) == 1
     assert redirect.closed
+
+
+class FakeQuery:
+    def __init__(self, progress):
+        self.progress = progress
+
+    def filter(self, *args):
+        return self
+
+    def first(self):
+        return self.progress
+
+
+class FakeDbSession:
+    def __init__(self):
+        self.progress = None
+
+    def add(self, entity):
+        from app.models.postgres_models import TaskProgress
+
+        if isinstance(entity, TaskProgress):
+            self.progress = entity
+
+    def query(self, _model):
+        return FakeQuery(self.progress)
+
+
+def setup_link_reader(monkeypatch, verification):
+    from app.agents.specialized import link_book_reader_agent as module
+
+    session = FakeDbSession()
+
+    @contextmanager
+    def session_scope():
+        yield session
+
+    monkeypatch.setattr(module.postgres_manager, "session_scope", session_scope)
+    monkeypatch.setattr(module, "meta_store", Mock())
+    monkeypatch.setattr(
+        module.change_detector,
+        "check_url_change",
+        Mock(return_value=verification),
+    )
+    monkeypatch.setattr(module.embedding_service, "embed_query", Mock(return_value=[0.1]))
+    monkeypatch.setattr(module.chroma_store, "upsert", Mock())
+    return module, session
+
+
+def test_link_ingestion_skips_unchanged_remote_content(monkeypatch):
+    module, session = setup_link_reader(
+        monkeypatch,
+        DetectionResult(
+            VerificationStatus.UNCHANGED,
+            "saved-hash",
+            {
+                "verification_status": "UNCHANGED",
+                "content_hash": "saved-hash",
+                "last_verified_at": "now",
+            },
+        ),
+    )
+
+    result = module.LinkBookReaderAgent().read_and_ingest_link(
+        "https://example.org/course"
+    )
+
+    assert result["success"] is True
+    assert result["unchanged"] is True
+    assert module.embedding_service.embed_query.call_count == 0
+    assert module.chroma_store.upsert.call_count == 0
+    assert session.progress.status == "completed"
+
+
+def test_link_ingestion_does_not_index_failed_verification(monkeypatch):
+    module, session = setup_link_reader(
+        monkeypatch,
+        DetectionResult(
+            VerificationStatus.UNAVAILABLE,
+            "previous-hash",
+            {
+                "verification_status": "UNAVAILABLE",
+                "content_hash": "previous-hash",
+                "error_code": "REQUEST_TIMEOUT",
+                "error": "The remote resource request timed out.",
+            },
+        ),
+    )
+
+    result = module.LinkBookReaderAgent().read_and_ingest_link(
+        "https://example.org/course"
+    )
+
+    assert result["success"] is False
+    assert result["retryable"] is True
+    assert result["status"] == "unavailable"
+    assert module.embedding_service.embed_query.call_count == 0
+    assert module.chroma_store.upsert.call_count == 0
+    assert session.progress.status == "failed"
+
+
+def test_link_ingestion_indexes_actual_changed_response(monkeypatch):
+    body = (
+        b"<html><head><title>Actual lesson</title></head><body>"
+        b"<h1>Lesson</h1><p>This is actual remote educational content.</p>"
+        b"</body></html>"
+    )
+    module, session = setup_link_reader(
+        monkeypatch,
+        DetectionResult(
+            VerificationStatus.CHANGED,
+            hashlib.sha256(body).hexdigest(),
+            {
+                "verification_status": "CHANGED",
+                "content_hash": hashlib.sha256(body).hexdigest(),
+                "content_type": "text/html",
+                "content_length": len(body),
+                "last_verified_at": "now",
+            },
+            body,
+        ),
+    )
+
+    result = module.LinkBookReaderAgent().read_and_ingest_link(
+        "https://example.org/course"
+    )
+
+    assert result["success"] is True
+    assert result["title"] == "Actual lesson"
+    assert result["wordCount"] > 0
+    assert module.embedding_service.embed_query.call_count > 0
+    assert module.chroma_store.upsert.call_count == 1
+    assert session.progress.status == "completed"
