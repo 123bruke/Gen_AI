@@ -371,6 +371,7 @@ def setup_link_reader(monkeypatch, verification):
 
     monkeypatch.setattr(module.postgres_manager, "session_scope", session_scope)
     monkeypatch.setattr(module, "meta_store", Mock())
+    module.meta_store.get_reference.return_value = None
     monkeypatch.setattr(
         module.change_detector,
         "check_url_change",
@@ -456,11 +457,6 @@ def test_link_ingestion_indexes_actual_changed_response(monkeypatch):
             body,
         ),
     )
-    module.meta_store.get_reference_by_url.return_value = {
-        "source_type": "ethiopia_corpus",
-        "content_hash": "hash-of-curated-local-text",
-    }
-
     result = module.LinkBookReaderAgent().read_and_ingest_link(
         "https://example.org/course"
     )
