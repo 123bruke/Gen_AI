@@ -238,6 +238,20 @@ class EducationalImageEncoder:
             "is_moe_curriculum_aligned": True
         }
 
+    def _validate_embedding(self, vec: np.ndarray) -> None:
+        if not isinstance(vec, np.ndarray):
+            raise EmbeddingDimensionError(f"embedding must be a numpy array, got {type(vec)}")
+        if vec.ndim != 1:
+            raise EmbeddingDimensionError(f"embedding must be 1-dimensional, got shape {vec.shape}")
+        if vec.shape[0] != self.dimension:
+            raise EmbeddingDimensionError(
+                f"embedding dimension {vec.shape[0]} does not match expected dimension {self.dimension}"
+            )
+        if not np.issubdtype(vec.dtype, np.floating):
+            raise EmbeddingDimensionError(f"embedding dtype must be floating point, got {vec.dtype}")
+        if not np.all(np.isfinite(vec)):
+            raise EmbeddingDimensionError("embedding contains NaN or infinite values")
+
     def encode_image(self, image_input: Union[str, Image.Image, bytes], cache_key: Optional[str] = None) -> np.ndarray:
         """
         Encodes an educational image or diagram into a normalized 512-dimensional vector.
@@ -261,6 +275,12 @@ class EducationalImageEncoder:
             pil_img = image_input.convert("RGB")
 
         self._init_clip()
+        if not self.is_available:
+            raise EmbeddingModelUnavailableError(
+                f"CLIP embedding model '{self.model_name}' is unavailable: {self._init_error or 'model not loaded'}"
+            )
+        if pil_img is None:
+            raise ValueError("image_input must be a valid image path, bytes, or PIL Image")
 
         if self._clip_model is not None and self._clip_processor is not None and pil_img is not None:
             try:
@@ -275,27 +295,23 @@ class EducationalImageEncoder:
                     else:
                         feat = out[0].cpu().numpy().flatten()
 
-                norm = np.linalg.norm(feat)
-                norm_vec = feat / norm if norm > 0 else feat
+                feat = np.asarray(feat, dtype=np.float32).flatten()
+                self._validate_embedding(feat)
+                norm = float(np.linalg.norm(feat))
+                norm_vec = (feat / norm if norm > 0 else feat).astype(np.float32)
                 if key:
                     self._cache[key] = norm_vec
                     self._save_cache()
                 return norm_vec
+            except EmbeddingModelError:
+                raise
             except Exception as e:
-                app_logger.warning(f"CLIP forward pass note: {e}")
+                app_logger.error(f"CLIP image encoding failed: {e}")
+                raise EmbeddingModelError(f"CLIP image encoding failed: {e}") from e
 
-        # Deterministic visual representation fallback
-        seed_str = key if key else "educational_diagram_buffer"
-        np.random.seed(abs(hash(seed_str)) % (2**32))
-        vec = np.random.randn(self.dimension).astype(np.float32)
-        norm = np.linalg.norm(vec)
-        norm_vec = vec / (norm if norm > 0 else 1.0)
-        
-        if key:
-            self._cache[key] = norm_vec
-            self._save_cache()
-            
-        return norm_vec
+        raise EmbeddingModelUnavailableError(
+            f"CLIP embedding model '{self.model_name}' is unavailable"
+        )
 
     def encode_text(self, text: Union[str, List[str]]) -> np.ndarray:
         """
