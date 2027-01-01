@@ -195,6 +195,15 @@ class Settings(BaseSettings):
     # Semantic cache similarity threshold (cosine similarity, 0..1)
     SEMANTIC_CACHE_THRESHOLD: float = float(os.getenv("SEMANTIC_CACHE_THRESHOLD", "0.78"))
 
+    # Hybrid retrieval (BM25 sparse + dense vectors + reciprocal-rank fusion)
+    # BM25 k1 controls term-frequency saturation; b controls length normalization.
+    BM25_K1: float = float(os.getenv("BM25_K1", "1.2"))
+    BM25_B: float = float(os.getenv("BM25_B", "0.75"))
+    RRF_K: int = int(os.getenv("RRF_K", "60"))
+    RETRIEVAL_CANDIDATE_MULTIPLIER: int = int(os.getenv("RETRIEVAL_CANDIDATE_MULTIPLIER", "4"))
+    RETRIEVAL_MAX_CANDIDATES: int = int(os.getenv("RETRIEVAL_MAX_CANDIDATES", "100"))
+    RETRIEVAL_CACHE_TTL_SECONDS: int = int(os.getenv("RETRIEVAL_CACHE_TTL_SECONDS", "1800"))
+
     @property
     def is_production(self) -> bool:
         return self.ENVIRONMENT == "production"

@@ -131,18 +131,52 @@ class BM25Index:
         return removed
 
     @staticmethod
+    def _matches_condition(actual: Any, condition: Any) -> bool:
+        if not isinstance(condition, dict):
+            return actual == condition
+        for operator, operand in condition.items():
+            if operator == "$eq":
+                matched = actual == operand
+            elif operator == "$ne":
+                matched = actual != operand
+            elif operator == "$in":
+                matched = actual in operand
+            elif operator == "$nin":
+                matched = actual not in operand
+            elif operator == "$gt":
+                matched = actual is not None and actual > operand
+            elif operator == "$gte":
+                matched = actual is not None and actual >= operand
+            elif operator == "$lt":
+                matched = actual is not None and actual < operand
+            elif operator == "$lte":
+                matched = actual is not None and actual <= operand
+            else:
+                raise ValueError(f"Unsupported BM25 metadata filter operator: {operator}")
+            if not matched:
+                return False
+        return True
+
+    @classmethod
     def _matches_filter(
-        metadata: dict[str, Any], where_filter: dict[str, Any] | None
+        cls, metadata: dict[str, Any], where_filter: dict[str, Any] | None
     ) -> bool:
+        """Evaluate a Chroma-style `where` filter against document metadata.
+
+        Supports equality shorthand, `$eq`, `$ne`, `$in`, `$nin`, `$gt`, `$gte`,
+        `$lt`, `$lte`, and the logical `$and` / `$or` combinators. A filter object
+        with several keys is an implicit logical AND, matching Chroma semantics.
+        """
         if not where_filter:
             return True
-        for key, expected in where_filter.items():
-            actual = metadata.get(key)
-            if isinstance(expected, dict):
-                if set(expected) != {"$eq"}:
-                    raise ValueError("BM25 supports metadata equality filters only")
-                expected = expected["$eq"]
-            if actual != expected:
+        for key, condition in where_filter.items():
+            if key == "$and":
+                if not all(cls._matches_filter(metadata, clause) for clause in condition):
+                    return False
+            elif key == "$or":
+                if not any(cls._matches_filter(metadata, clause) for clause in condition):
+                    return False
+            elif not cls._matches_condition(metadata.get(key), condition):
                 return False
         return True
 
